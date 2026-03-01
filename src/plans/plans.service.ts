@@ -57,16 +57,18 @@ export class PlansService {
     const track = await this.prisma.track.findUnique({ where: { id: trackId } });
     if (!track) throw new NotFoundException('Track not found');
 
+    const { price, ...rest } = dto;
     const plan = await this.prisma.plan.create({
-      data: { ...dto, trackId },
+      data: { ...rest, price: price ?? 0, trackId },
     });
     return { plan, message: 'Plan created' };
   }
 
   async updatePlan(planId: string, dto: Partial<CreatePlanDto>) {
+    const { price, ...rest } = dto;
     const plan = await this.prisma.plan.update({
       where: { id: planId },
-      data: dto,
+      data: { ...rest, ...(price !== undefined ? { price } : {}) },
     });
     return { plan, message: 'Plan updated' };
   }

@@ -5,10 +5,16 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
+import { MailService } from 'src/mail/mail.service';
+import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
+import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
 
 @Injectable()
 export class PaymentService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private mail: MailService,
+  ) {}
 
   async verifyPayment(userId: string, dto: VerifyPaymentDto) {
     // 1. Verify transaction with Paystack
@@ -115,6 +121,39 @@ export class PaymentService {
     await this.prisma.user.update({
       where: { id: userId },
       data: { onboardingCompleted: true },
+    });
+
+    // 7. Send emails (non-blocking — errors are swallowed by MailService)
+    const paidAt = new Date();
+
+    await this.mail.sendMail({
+      toEmail: user.email,
+      toName: user.firstName,
+      subject: `Your Staxis Subscription is Active — Payment Confirmed`,
+      html: PaymentConfirmationEmail({
+        firstName: user.firstName,
+        companyName: user.company!.name,
+        planNames,
+        amount: dto.amount,
+        billingCycle: cycle,
+        nextBilling,
+        reference: dto.reference,
+      }),
+    });
+
+    await this.mail.sendAdminMail({
+      subject: `New Payment Received — ${user.company!.name} (${cycleLabel})`,
+      html: AdminPaymentNotificationEmail({
+        userFirstName: user.firstName,
+        userLastName: user.lastName,
+        userEmail: user.email,
+        companyName: user.company!.name,
+        planNames,
+        amount: dto.amount,
+        billingCycle: cycle,
+        reference: dto.reference,
+        paidAt,
+      }),
     });
 
     return { message: 'Payment verified and subscription activated' };

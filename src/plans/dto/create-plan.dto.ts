@@ -12,8 +12,9 @@ export class CreatePlanDto {
   @IsString()
   name: string;
 
+  @IsOptional()
   @IsNumber()
-  price: number;
+  price?: number;
 
   @IsOptional()
   @IsNumber()
@@ -37,6 +38,10 @@ export class CreatePlanDto {
   @IsOptional()
   @IsString()
   paystackMonthlyId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isCustom?: boolean;
 
   @IsOptional()
   @IsInt()

@@ -9,9 +9,11 @@ import { PaymentModule } from './payment/payment.module';
 import { UserModule } from './user/user.module';
 import { AdminModule } from './admin/admin.module';
 import { PlansModule } from './plans/plans.module';
+import { MailModule } from './mail/mail.module';
 
 @Module({
   imports: [
+    MailModule,
     AuthModule,
     UploadModule,
     OnboardingModule,

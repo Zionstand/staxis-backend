@@ -8,7 +8,6 @@ import {
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
 import { plainToClass } from 'class-transformer';
-import Mailjet from 'node-mailjet';
 import slugify from 'slugify';
 import { UserResponseDto } from './dto/user-response.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -16,11 +15,8 @@ import { notDeleted } from 'src/utils/prismaFilters';
 import { RegisterUserDto } from './dto/register-user.dto';
 import { WelcomeEmail } from 'emails/welcome-email';
 import { ForgotPasswordEmail } from 'emails/forgot-password-email';
-
-const mailjet = Mailjet.apiConnect(
-  process.env.MAILJET_API_PUBLIC_KEY!,
-  process.env.MAILJET_API_PRIVATE_KEY!,
-);
+import { AdminNewSubscriberEmail } from 'emails/admin-new-subscriber-email';
+import { MailService } from 'src/mail/mail.service';
 
 export interface TokenResponse {
   access_token: string;
@@ -46,6 +42,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private mail: MailService,
   ) {}
 
   getAcronym(name?: string) {
@@ -177,20 +174,23 @@ export class AuthService {
       },
     });
 
-    await mailjet.post('send', { version: 'v3.1' }).request({
-      Messages: [
-        {
-          From: {
-            Email: process.env.SENDER_EMAIL_ADDRESS,
-            Name: 'Nuvylux',
-          },
-          To: [{ Email: user.email, Name: user.firstName }],
-          Subject: `Welcome to Nuvylux, ${user.firstName}`,
-          HTMLPart: WelcomeEmail({
-            firstName: user.firstName,
-          }),
-        },
-      ],
+    // Welcome email → new user
+    await this.mail.sendMail({
+      toEmail: user.email,
+      toName: user.firstName,
+      subject: `Welcome to Staxis, ${user.firstName}!`,
+      html: WelcomeEmail({ firstName: user.firstName }),
+    });
+
+    // Admin notification → new registration
+    await this.mail.sendAdminMail({
+      subject: `New Staxis Registration — ${user.firstName} ${user.lastName}`,
+      html: AdminNewSubscriberEmail({
+        userFirstName: user.firstName,
+        userLastName: user.lastName,
+        userEmail: user.email,
+        registeredAt: new Date(),
+      }),
     });
 
     const { password, refreshToken, ...result } = user;
@@ -290,21 +290,11 @@ export class AuthService {
       data: { resetOTP: hashedOTP, resetOTPExpiry: expiry },
     });
 
-    await mailjet.post('send', { version: 'v3.1' }).request({
-      Messages: [
-        {
-          From: {
-            Email: process.env.SENDER_EMAIL_ADDRESS,
-            Name: 'Nuvylux',
-          },
-          To: [{ Email: email, Name: user.firstName }],
-          Subject: `Password Reset Code`,
-          HTMLPart: ForgotPasswordEmail({
-            firstName: user.firstName,
-            otp,
-          }),
-        },
-      ],
+    await this.mail.sendMail({
+      toEmail: email,
+      toName: user.firstName,
+      subject: `Your Staxis Password Reset Code`,
+      html: ForgotPasswordEmail({ firstName: user.firstName, otp }),
     });
 
     return { message: 'Password reset OTP sent to your email' };

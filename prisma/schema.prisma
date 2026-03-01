@@ -181,6 +181,7 @@ model Plan {
   highlight         Boolean  @default(false)
   responseTime      String   @default("")
   paystackMonthlyId String?
+  isCustom          Boolean  @default(false)
   isActive          Boolean  @default(true)
   order             Int      @default(0)
   trackId           String
