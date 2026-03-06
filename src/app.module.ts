@@ -9,6 +9,7 @@ import { PaymentModule } from './payment/payment.module';
 import { UserModule } from './user/user.module';
 import { AdminModule } from './admin/admin.module';
 import { PlansModule } from './plans/plans.module';
+import { SeoModule } from './seo/seo.module';
 import { MailModule } from './mail/mail.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { MailModule } from './mail/mail.module';
     UserModule,
     AdminModule,
     PlansModule,
+    SeoModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

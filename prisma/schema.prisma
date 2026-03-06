@@ -190,6 +190,22 @@ model Plan {
   updatedAt         DateTime @updatedAt
 }
 
+// 6. SEO Page Settings (admin-managed meta tags)
+model SeoPage {
+  id            String   @id @default(uuid())
+  slug          String   @unique // e.g. "home", "privacy", "terms"
+  pageLabel     String // e.g. "Home Page"
+  title         String   @default("")
+  description   String   @default("") @db.Text
+  keywords      String[]
+  ogTitle       String?
+  ogDescription String?  @db.Text
+  ogImage       String?
+  twitterCard   String   @default("summary_large_image")
+  noIndex       Boolean  @default(false)
+  updatedAt     DateTime @updatedAt
+}
+
 // 4. Billing History (Logic for image_0707f7.png)
 model Transaction {
   id          String   @id @default(uuid())

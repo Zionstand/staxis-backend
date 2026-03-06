@@ -81,4 +81,24 @@ export class PlansService {
     });
     return { plan, message: 'Plan deactivated' };
   }
+
+  // ── Reorder ────────────────────────────────────────────────────────────────
+
+  async reorderTracks(items: { id: string; order: number }[]) {
+    await Promise.all(
+      items.map(({ id, order }) =>
+        this.prisma.track.update({ where: { id }, data: { order } }),
+      ),
+    );
+    return { message: 'Tracks reordered' };
+  }
+
+  async reorderPlans(items: { id: string; order: number }[]) {
+    await Promise.all(
+      items.map(({ id, order }) =>
+        this.prisma.plan.update({ where: { id }, data: { order } }),
+      ),
+    );
+    return { message: 'Plans reordered' };
+  }
 }
