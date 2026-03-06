@@ -33,7 +33,7 @@ export const BookingStatusEmail = ({
 <html>
   <head>
     <meta charset="UTF-8" />
-    <title>Booking Update — Nuvylux</title>
+    <title>Booking Update | Staxis</title>
     <style>
       body {
         font-family: 'Playfair Display', 'Georgia', serif;

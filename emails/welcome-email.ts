@@ -30,7 +30,7 @@ export const WelcomeEmail = ({ firstName }: { firstName: string }) => {
                   Your Staxis account has been created successfully. You're now part of a growing community of businesses who trust us with their digital infrastructure, IT support, and data intelligence.
                 </p>
                 <p style="margin:0 0 32px 0;font-size:15px;color:#475569;line-height:1.7;">
-                  The next step is to complete your onboarding — set up your company profile and choose a care plan that fits your needs.
+                  The next step is to complete your onboarding set up your company profile and choose a care plan that fits your needs.
                 </p>
 
                 <!-- CTA -->
@@ -86,7 +86,7 @@ export const WelcomeEmail = ({ firstName }: { firstName: string }) => {
                 </table>
 
                 <p style="margin:32px 0 0 0;font-size:14px;color:#64748b;line-height:1.6;">
-                  If you need any help during onboarding, reply to this email or reach out to our support team — we're here for you.
+                  If you need any help during onboarding, reply to this email or reach out to our support team we're here for you.
                 </p>
                 <p style="margin:20px 0 0 0;font-size:14px;color:#0f172a;font-weight:600;">The Staxis Team</p>
               </td>

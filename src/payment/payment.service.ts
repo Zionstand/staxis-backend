@@ -129,7 +129,7 @@ export class PaymentService {
     await this.mail.sendMail({
       toEmail: user.email,
       toName: user.firstName,
-      subject: `Your Staxis Subscription is Active — Payment Confirmed`,
+      subject: `Your Staxis Subscription is Active | Payment Confirmed`,
       html: PaymentConfirmationEmail({
         firstName: user.firstName,
         companyName: user.company!.name,
@@ -142,7 +142,7 @@ export class PaymentService {
     });
 
     await this.mail.sendAdminMail({
-      subject: `New Payment Received — ${user.company!.name} (${cycleLabel})`,
+      subject: `New Payment Received | ${user.company!.name} (${cycleLabel})`,
       html: AdminPaymentNotificationEmail({
         userFirstName: user.firstName,
         userLastName: user.lastName,

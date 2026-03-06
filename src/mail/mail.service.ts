@@ -56,7 +56,7 @@ export class MailService {
   }): Promise<void> {
     const adminEmail = process.env.ADMIN_EMAIL_ADDRESS;
     if (!adminEmail) {
-      this.logger.warn('ADMIN_EMAIL_ADDRESS not set — skipping admin email');
+      this.logger.warn('ADMIN_EMAIL_ADDRESS not set skipping admin email');
       return;
     }
     await this.sendMail({

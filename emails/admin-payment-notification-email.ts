@@ -53,7 +53,7 @@ export const AdminPaymentNotificationEmail = ({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>New Payment Received — Staxis Admin</title>
+    <title>New Payment Received | Staxis Admin</title>
   </head>
   <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Inter','Helvetica Neue',Arial,sans-serif;">
     <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:40px 20px;">

@@ -65,7 +65,7 @@ export class UserService {
     if (!user) throw new NotFoundException('User not found');
     if (!user.password) {
       throw new BadRequestException(
-        'This account uses social login — password cannot be changed here',
+        'This account uses social login. So password cannot be changed here',
       );
     }
     const isValid = await bcrypt.compare(currentPassword, user.password);

@@ -50,7 +50,7 @@ export const PaymentConfirmationEmail = ({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Payment Confirmed — Staxis</title>
+    <title>Payment Confirmed | Staxis</title>
   </head>
   <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Inter','Helvetica Neue',Arial,sans-serif;">
     <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:40px 20px;">
@@ -70,7 +70,7 @@ export const PaymentConfirmationEmail = ({
             <!-- Success Banner -->
             <tr>
               <td style="background-color:#f0fdf4;padding:20px 40px;text-align:center;border-bottom:1px solid #dcfce7;">
-                <p style="margin:0;font-size:15px;font-weight:700;color:#16a34a;">&#10003; &nbsp;Payment Confirmed — Your subscription is now active!</p>
+                <p style="margin:0;font-size:15px;font-weight:700;color:#16a34a;">&#10003; &nbsp;Payment Confirmed & Your subscription is now active!</p>
               </td>
             </tr>
 
