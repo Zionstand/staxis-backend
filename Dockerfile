@@ -1,0 +1,67 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1: Builder
+# Install all dependencies (dev + prod) and compile TypeScript.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+
+# Enable pnpm via corepack (matches the lockfile format)
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+# Copy dependency manifests first — maximises Docker layer cache hits.
+# A code change won't invalidate the install layer unless these change.
+COPY package.json pnpm-lock.yaml ./
+
+# Copy Prisma schema + config so the postinstall hook (prisma generate)
+# can run and write the generated client into ./generated/prisma/
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+
+# Copy TypeScript configs needed for `nest build`
+COPY tsconfig.json tsconfig.build.json nest-cli.json ./
+
+# Install ALL dependencies (dev deps required to compile)
+# postinstall runs `prisma generate` automatically
+RUN pnpm install --frozen-lockfile
+
+# Copy application source
+COPY src ./src
+COPY emails ./emails
+
+# Compile — output lands in ./dist (includes dist/src, dist/emails, dist/generated)
+RUN pnpm run build
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2: Production
+# Copy the compiled output + node_modules from the builder.
+# No reinstall → faster image builds, deterministic output.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM node:22-alpine AS production
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=10000
+
+# node_modules from the builder already contain the generated Prisma client
+# and every runtime + dev dependency (dev deps are needed for prisma CLI in entrypoint)
+COPY --from=builder /app/node_modules ./node_modules
+
+# Compiled application (includes dist/src, dist/emails, dist/generated)
+COPY --from=builder /app/dist ./dist
+
+# Prisma schema + migrations needed by `prisma db push` / `prisma migrate deploy`
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/prisma.config.ts ./
+
+# package.json is read by some Prisma internals
+COPY package.json ./
+
+# Entrypoint: syncs DB schema then boots the app
+COPY entrypoint.sh ./
+RUN chmod +x entrypoint.sh
+
+EXPOSE 10000
+
+ENTRYPOINT ["./entrypoint.sh"]

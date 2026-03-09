@@ -1,16 +1,11 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { PrismaNeon } from '@prisma/adapter-neon';
-import { neonConfig } from '@neondatabase/serverless';
-import ws from 'ws';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from 'generated/prisma/client';
-
-// Required for Neon serverless in Node.js environment
-neonConfig.webSocketConstructor = ws;
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit {
   constructor() {
-    const adapter = new PrismaNeon({
+    const adapter = new PrismaPg({
       connectionString: process.env.DATABASE_URL,
     });
 

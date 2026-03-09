@@ -1,0 +1,30 @@
+# Dependencies — installed fresh inside the image
+node_modules
+
+# Compiled output — rebuilt inside the image
+dist
+
+# Generated Prisma client — regenerated via postinstall inside the image
+generated
+
+# Environment files — injected at runtime via docker-compose / server env
+.env
+.env.*
+!.env.example
+
+# Test artefacts
+coverage
+test
+
+# Editor / OS noise
+.git
+.gitignore
+.DS_Store
+Thumbs.db
+*.log
+
+# TypeScript build cache
+tsconfig.build.tsbuildinfo
+
+# pnpm store (if local)
+.pnpm-store
