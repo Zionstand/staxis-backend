@@ -1,0 +1,99 @@
+services:
+
+  # ─── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: careplus_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-careplus}
+      POSTGRES_USER: ${POSTGRES_USER:-careplus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-careplus} -d ${POSTGRES_DB:-careplus}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ─── NestJS API ─────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: careplus_api:latest
+    container_name: careplus_api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 10000
+
+      # Database — points to the postgres service on the internal network
+      DATABASE_URL: postgresql://${POSTGRES_USER:-careplus}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-careplus}
+
+      # Auth
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+
+      # CORS — comma-separated list of allowed frontend origins
+      FRONTEND_URL: ${FRONTEND_URL}
+
+      # Mailjet
+      MAILJET_API_PUBLIC_KEY: ${MAILJET_API_PUBLIC_KEY}
+      MAILJET_API_PRIVATE_KEY: ${MAILJET_API_PRIVATE_KEY}
+      SENDER_EMAIL_ADDRESS: ${SENDER_EMAIL_ADDRESS}
+      ADMIN_EMAIL_ADDRESS: ${ADMIN_EMAIL_ADDRESS}
+      SUPPORT_EMAIL_ADDRESS: ${SUPPORT_EMAIL_ADDRESS}
+      SUPPORT_PHONE_NUMBER: ${SUPPORT_PHONE_NUMBER}
+
+      # Cloudflare R2 (file storage)
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID}
+      CLOUDFLARE_ACCESS_KEY_ID: ${CLOUDFLARE_ACCESS_KEY_ID}
+      CLOUDFLARE_SECRET_ACCESS_KEY: ${CLOUDFLARE_SECRET_ACCESS_KEY}
+      CLOUDFLARE_BUCKET_NAME: ${CLOUDFLARE_BUCKET_NAME}
+      CLOUDFLARE_PUBLIC_URL: ${CLOUDFLARE_PUBLIC_URL}
+
+      # Paystack
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY}
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    expose:
+      - "10000"
+
+  # ─── Nginx (reverse proxy / TLS termination) ─────────────────────────────
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: careplus_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./nginx/certbot/www:/var/www/certbot:ro
+      - ./nginx/logs:/var/log/nginx
+    depends_on:
+      - api
+    networks:
+      - internal
+
+# ─── Named volumes ──────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+    name: careplus_postgres_data
+
+# ─── Networks ────────────────────────────────────────────────────────────────
+networks:
+  internal:
+    driver: bridge
