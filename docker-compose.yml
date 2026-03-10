@@ -25,6 +25,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      network: host
     image: careplus_api:latest
     container_name: careplus_api
     restart: unless-stopped
