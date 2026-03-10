@@ -6,8 +6,8 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-# Enable pnpm via corepack (matches the lockfile format)
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# Install pnpm via npm — avoids corepack hitting the npm registry at build time
+RUN npm install -g pnpm --prefer-offline 2>/dev/null || npm install -g pnpm
 
 # Copy dependency manifests first — maximises Docker layer cache hits.
 # A code change won't invalidate the install layer unless these change.
