@@ -1,9 +1,76 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { AdminPosition } from 'generated/prisma/enums';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { CreateAdminDto } from './dto/create-admin.dto';
+import slugify from 'slugify';
+import * as bcrypt from 'bcryptjs';
 
 @Injectable()
 export class AdminService {
   constructor(private prisma: PrismaService) {}
+
+  async createAdmin(createAdminDto: CreateAdminDto) {
+    // Check if email already exists
+    const existing = await this.prisma.user.findUnique({
+      where: { email: createAdminDto.email },
+    });
+    if (existing) throw new ConflictException('Email already in use');
+
+    // Hash password
+    const hashedPassword = await bcrypt.hash(createAdminDto.password, 10);
+
+    // Generate unique username
+    let baseUsername = slugify(
+      `${createAdminDto.firstName} ${createAdminDto.lastName}`,
+      { lower: true },
+    );
+    let username = baseUsername;
+    let counter = 1;
+    while (await this.prisma.user.findUnique({ where: { username } })) {
+      username = `${baseUsername}-${counter}`;
+      counter++;
+    }
+
+    // Create user + admin record in a transaction
+    const user = await this.prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          firstName: createAdminDto.firstName,
+          lastName: createAdminDto.lastName,
+          email: createAdminDto.email,
+          password: hashedPassword,
+          phoneNumber: createAdminDto.phoneNumber,
+          username,
+          role: 'ADMIN',
+        },
+      });
+
+      await tx.admin.create({
+        data: {
+          userId: newUser.id,
+          position: createAdminDto.position ?? AdminPosition.ADMIN,
+        },
+      });
+
+      return newUser;
+    });
+
+    return {
+      message: 'Admin account created successfully',
+      admin: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        role: user.role,
+        position: createAdminDto.position ?? AdminPosition.ADMIN,
+      },
+    };
+  }
 
   async getSubscribers(search?: string) {
     const companies = await this.prisma.company.findMany({
@@ -43,7 +110,9 @@ export class AdminService {
     const [revenueAgg, activeSubscribers, openTickets, recentTransactions] =
       await Promise.all([
         this.prisma.transaction.aggregate({ _sum: { amount: true } }),
-        this.prisma.company.count({ where: { status: 'ACTIVE', paymentVerified: true } }),
+        this.prisma.company.count({
+          where: { status: 'ACTIVE', paymentVerified: true },
+        }),
         this.prisma.ticket.count({ where: { status: 'OPEN' } }),
         this.prisma.transaction.findMany({
           orderBy: { date: 'desc' },
@@ -140,6 +209,9 @@ export class AdminService {
       where: { id: companyId },
       data: { status },
     });
-    return { company: updated, message: `Subscription ${status.toLowerCase()}` };
+    return {
+      company: updated,
+      message: `Subscription ${status.toLowerCase()}`,
+    };
   }
 }

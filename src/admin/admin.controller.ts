@@ -6,9 +6,13 @@ import {
   Param,
   Query,
   UseGuards,
+  Post,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { CreateAdminDto } from './dto/create-admin.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('admin')
@@ -36,5 +40,11 @@ export class AdminController {
     @Body('status') status: 'ACTIVE' | 'PAST_DUE' | 'CANCELLED',
   ) {
     return this.adminService.updateSubscriptionStatus(companyId, status);
+  }
+
+  @Post('create')
+  @HttpCode(HttpStatus.CREATED)
+  async createAdmin(@Body() createAdminDto: CreateAdminDto) {
+    return this.adminService.createAdmin(createAdminDto);
   }
 }
