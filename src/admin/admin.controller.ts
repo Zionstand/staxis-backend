@@ -13,6 +13,7 @@ import {
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateAdminDto } from './dto/create-admin.dto';
+import { Public } from 'src/decorators/public.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('admin')
@@ -43,6 +44,7 @@ export class AdminController {
   }
 
   @Post('create')
+  @Public()
   @HttpCode(HttpStatus.CREATED)
   async createAdmin(@Body() createAdminDto: CreateAdminDto) {
     return this.adminService.createAdmin(createAdminDto);
