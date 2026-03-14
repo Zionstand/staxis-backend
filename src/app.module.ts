@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
-import { PrismaService } from './prisma/prisma.service';
 import { UploadModule } from './upload/upload.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { PaymentModule } from './payment/payment.module';
@@ -11,9 +11,11 @@ import { AdminModule } from './admin/admin.module';
 import { PlansModule } from './plans/plans.module';
 import { SeoModule } from './seo/seo.module';
 import { MailModule } from './mail/mail.module';
+import { BroadcastModule } from './broadcast/broadcast.module';
 
 @Module({
   imports: [
+    PrismaModule,
     MailModule,
     AuthModule,
     UploadModule,
@@ -23,8 +25,9 @@ import { MailModule } from './mail/mail.module';
     AdminModule,
     PlansModule,
     SeoModule,
+    BroadcastModule,
   ],
   controllers: [AppController],
-  providers: [AppService, PrismaService],
+  providers: [AppService],
 })
 export class AppModule {}

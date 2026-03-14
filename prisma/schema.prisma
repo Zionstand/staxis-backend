@@ -50,7 +50,8 @@ model User {
   company   Company? @relation(fields: [companyId], references: [id])
   tickets   Ticket[] @relation("CreatedBy")
 
-  admin Admin?
+  admin           Admin?
+  sentBroadcasts  Broadcast[] @relation("SentBroadcasts")
 }
 
 model Admin {
@@ -218,4 +219,17 @@ model Transaction {
 
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
+}
+
+// Broadcast emails sent by admin to users
+model Broadcast {
+  id             String   @id @default(uuid())
+  subject        String
+  content        String   @db.Text // HTML email body
+  recipientCount Int      @default(0)
+  sentAt         DateTime @default(now())
+  sentById       String?
+  sentBy         User?    @relation("SentBroadcasts", fields: [sentById], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }

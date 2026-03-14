@@ -86,4 +86,18 @@ export class UploadService {
       throw new InternalServerErrorException('Cloudflare R2 upload failed');
     }
   }
+
+  /** Upload an image for the rich-text editor (no user association). */
+  async uploadEditorImage(file: any): Promise<{ url: string }> {
+    const key = `editor-images/${randomUUID()}-${file.originalname}`;
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      }),
+    );
+    return { url: `${this.publicUrl}/${key}` };
+  }
 }

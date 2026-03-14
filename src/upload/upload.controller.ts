@@ -25,4 +25,12 @@ export class UploadController {
     if (!file) throw new BadRequestException('No file uploaded');
     return this.uploadService.uploadProfilePicture(userId, file);
   }
+
+  /** Upload an image for use inside the rich-text editor. Returns { url }. */
+  @Post('editor-image')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadEditorImage(@UploadedFile() file: any) {
+    if (!file) throw new BadRequestException('No file uploaded');
+    return this.uploadService.uploadEditorImage(file);
+  }
 }
