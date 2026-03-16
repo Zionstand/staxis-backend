@@ -36,6 +36,11 @@ export class CreateBroadcastDto {
 
   @IsOptional()
   @IsArray()
+  @IsUUID('4', { each: true })
+  targetTrackIds?: string[];
+
+  @IsOptional()
+  @IsArray()
   @ValidateNested({ each: true })
   @Type(() => AttachmentDto)
   attachments?: AttachmentDto[];

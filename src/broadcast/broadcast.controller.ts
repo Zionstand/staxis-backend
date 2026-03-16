@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -19,9 +20,27 @@ import { CreateBroadcastDto } from './dto/create-broadcast.dto';
 export class BroadcastController {
   constructor(private broadcastService: BroadcastService) {}
 
+  /** All tracks from the DB — used to build the audience selector. */
+  @Get('tracks')
+  getTracks() {
+    return this.broadcastService.getTracks();
+  }
+
+  /**
+   * Recipient list. Pass ?trackIds=id1&trackIds=id2 to filter by tracks.
+   * Omit trackIds to get all users.
+   */
   @Get('recipients')
-  getRecipients(@Query('search') search?: string) {
-    return this.broadcastService.getRecipients(search);
+  getRecipients(
+    @Query('search') search?: string,
+    @Query('trackIds') trackIds?: string | string[],
+  ) {
+    const ids = trackIds
+      ? Array.isArray(trackIds)
+        ? trackIds
+        : [trackIds]
+      : undefined;
+    return this.broadcastService.getRecipients(search, ids);
   }
 
   @Post()
@@ -38,5 +57,11 @@ export class BroadcastController {
   @Get(':id')
   getBroadcastDetail(@Param('id') id: string) {
     return this.broadcastService.getBroadcastDetail(id);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  deleteBroadcast(@Param('id') id: string) {
+    return this.broadcastService.deleteBroadcast(id);
   }
 }

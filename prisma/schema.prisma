@@ -223,13 +223,15 @@ model Transaction {
 
 // Broadcast emails sent by admin to users
 model Broadcast {
-  id             String   @id @default(uuid())
+  id             String    @id @default(uuid())
   subject        String
-  content        String   @db.Text // HTML email body
-  recipientCount Int      @default(0)
-  sentAt         DateTime @default(now())
+  content        String    @db.Text // HTML email body
+  recipientCount Int       @default(0)
+  targetTrackIds String[]  // empty = All Users; otherwise IDs of targeted tracks
+  sentAt         DateTime  @default(now())
   sentById       String?
-  sentBy         User?    @relation("SentBroadcasts", fields: [sentById], references: [id])
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  sentBy         User?     @relation("SentBroadcasts", fields: [sentById], references: [id])
+  deletedAt      DateTime? // soft delete — null means visible
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
