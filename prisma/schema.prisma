@@ -52,6 +52,7 @@ model User {
 
   admin           Admin?
   sentBroadcasts  Broadcast[] @relation("SentBroadcasts")
+  posts           Post[]      @relation("AuthoredPosts")
 }
 
 model Admin {
@@ -219,6 +220,24 @@ model Transaction {
 
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
+}
+
+// Blog Posts
+model Post {
+  id          String    @id @default(uuid())
+  title       String
+  slug        String    @unique
+  excerpt     String?   @db.Text
+  body        String    @db.Text
+  coverImage  String?
+  category    String    @default("OTHER")
+  status      String    @default("DRAFT")
+  tags        String[]
+  publishedAt DateTime?
+  authorId    String
+  author      User      @relation("AuthoredPosts", fields: [authorId], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 // Broadcast emails sent by admin to users

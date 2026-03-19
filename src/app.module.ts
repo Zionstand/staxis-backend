@@ -12,6 +12,7 @@ import { PlansModule } from './plans/plans.module';
 import { SeoModule } from './seo/seo.module';
 import { MailModule } from './mail/mail.module';
 import { BroadcastModule } from './broadcast/broadcast.module';
+import { BlogModule } from './blog/blog.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { BroadcastModule } from './broadcast/broadcast.module';
     PlansModule,
     SeoModule,
     BroadcastModule,
+    BlogModule,
   ],
   controllers: [AppController],
   providers: [AppService],

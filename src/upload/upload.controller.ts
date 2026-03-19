@@ -33,4 +33,12 @@ export class UploadController {
     if (!file) throw new BadRequestException('No file uploaded');
     return this.uploadService.uploadEditorImage(file);
   }
+
+  /** Upload a blog post cover image. Returns { url }. */
+  @Post('post-cover')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadPostCover(@UploadedFile() file: any) {
+    if (!file) throw new BadRequestException('No file uploaded');
+    return this.uploadService.uploadPostCover(file);
+  }
 }
