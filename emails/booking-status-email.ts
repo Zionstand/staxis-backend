@@ -172,7 +172,7 @@ export const BookingStatusEmail = ({
         <div class="footer">
           <p>&copy; ${new Date().getFullYear()} Nuvylux Global | AURANOVA Group</p>
           <p>Lagos &bull; Abuja &bull; Ibadan</p>
-          <p>If you have any questions, please <a href="mailto:support@nuvylux.com">contact support</a>.</p>
+          <p>If you have any questions, please <a href="mailto:staxis@zionstand.com">contact support</a>.</p>
         </div>
       </div>
     </div>

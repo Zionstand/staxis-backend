@@ -168,7 +168,10 @@ model Track {
   title     String
   subtitle  String   @db.Text
   order     Int      @default(0)
-  plans     Plan[]
+  plans              Plan[]
+  auditQuestions     AuditQuestion[]
+  auditRecommendations AuditRecommendation[]
+  auditThresholds    AuditTrackThreshold[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -186,10 +189,12 @@ model Plan {
   isCustom          Boolean  @default(false)
   isActive          Boolean  @default(true)
   order             Int      @default(0)
-  trackId           String
-  track             Track    @relation(fields: [trackId], references: [id])
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  trackId              String
+  track                Track                 @relation(fields: [trackId], references: [id])
+  auditRecommendations AuditRecommendation[]
+  auditThresholds      AuditTrackThreshold[]
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 }
 
 // 6. SEO Page Settings (admin-managed meta tags)
@@ -238,6 +243,114 @@ model Post {
   author      User      @relation("AuthoredPosts", fields: [authorId], references: [id])
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+}
+
+// ─── Audit Tool ──────────────────────────────────────────────────────────────
+
+model AuditQuestion {
+  id        String      @id @default(uuid())
+  text      String      @db.Text
+  riskLevel RiskLevel   @default(MEDIUM)
+  order     Int         @default(0)
+  isActive  Boolean     @default(true)
+  trackId   String
+  track     Track       @relation(fields: [trackId], references: [id])
+  options   AuditOption[]
+  answers   AuditAnswer[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+}
+
+model AuditOption {
+  id         String        @id @default(uuid())
+  text       String
+  score      Int           @default(0)
+  order      Int           @default(0)
+  questionId String
+  question   AuditQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answers    AuditAnswer[]
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+}
+
+model AuditSubmission {
+  id             String               @id @default(uuid())
+  // Lead info
+  name           String
+  email          String
+  company        String
+  role           String
+  teamSize       String
+  phone          String?
+  industry       String?
+  platform       String?
+  painPoint      String?
+  // Follow-up
+  followUpStatus FollowUpStatus       @default(NEW)
+  followUpNotes  String?              @db.Text
+  webhookFired   Boolean              @default(false)
+  // Scores snapshot
+  totalScore     Int                  @default(0)
+  maxScore       Int                  @default(0)
+  // Relations
+  answers        AuditAnswer[]
+  recommendations AuditRecommendation[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+}
+
+model AuditAnswer {
+  id           String          @id @default(uuid())
+  submissionId String
+  submission   AuditSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  questionId   String
+  question     AuditQuestion   @relation(fields: [questionId], references: [id])
+  optionId     String
+  option       AuditOption     @relation(fields: [optionId], references: [id])
+  scoreSnapshot Int            @default(0) // score at time of submission
+  createdAt    DateTime        @default(now())
+}
+
+model AuditRecommendation {
+  id           String          @id @default(uuid())
+  submissionId String
+  submission   AuditSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  trackId      String
+  track        Track           @relation(fields: [trackId], references: [id])
+  planId       String?
+  plan         Plan?           @relation(fields: [planId], references: [id])
+  scorePct     Float
+  label        String          // e.g. "High Need", "Medium Need"
+  createdAt    DateTime        @default(now())
+}
+
+// Admin-configurable thresholds: score range → plan recommendation per track
+model AuditTrackThreshold {
+  id        String   @id @default(uuid())
+  trackId   String
+  track     Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  planId    String?
+  plan      Plan?    @relation(fields: [planId], references: [id])
+  minScore  Float    // min percentage inclusive (0-100)
+  maxScore  Float    // max percentage inclusive (0-100)
+  label     String   // e.g. "High Need"
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum RiskLevel {
+  CRITICAL
+  HIGH
+  MEDIUM
+}
+
+enum FollowUpStatus {
+  NEW
+  CONTACTED
+  DEMO_BOOKED
+  CONVERTED
+  NOT_INTERESTED
 }
 
 // Broadcast emails sent by admin to users

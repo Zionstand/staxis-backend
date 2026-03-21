@@ -13,6 +13,7 @@ import { SeoModule } from './seo/seo.module';
 import { MailModule } from './mail/mail.module';
 import { BroadcastModule } from './broadcast/broadcast.module';
 import { BlogModule } from './blog/blog.module';
+import { AuditModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { BlogModule } from './blog/blog.module';
     SeoModule,
     BroadcastModule,
     BlogModule,
+    AuditModule,
   ],
   controllers: [AppController],
   providers: [AppService],
