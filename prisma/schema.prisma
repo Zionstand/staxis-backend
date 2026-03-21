@@ -48,7 +48,9 @@ model User {
 
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
-  tickets   Ticket[] @relation("CreatedBy")
+  createdTickets   Ticket[]        @relation("CreatedByTickets")
+  assignedTickets  Ticket[]        @relation("AssignedTickets")
+  ticketMessages   TicketMessage[] @relation("SentMessages")
 
   admin           Admin?
   sentBroadcasts  Broadcast[] @relation("SentBroadcasts")
@@ -129,33 +131,56 @@ enum SubStatus {
   CANCELLED
 }
 
-// 3. Ticketing System (Logic for image_f729a0.png and image_069359.png)
+// 3. Ticketing System
 model Ticket {
-  id          String       @id @default(uuid()) // Format: TKT-1234
-  subject     String
-  description String       @db.Text
-  priority    Priority     @default(LOW)
-  status      TicketStatus @default(OPEN)
+  id           String       @id @default(uuid())
+  ticketNumber Int          @default(autoincrement())
+  subject      String
+  description  String       @db.Text
+  category     String       @default("GENERAL") // GENERAL | BILLING | TECHNICAL | FEATURE_REQUEST
+  priority     Priority     @default(LOW)
+  status       TicketStatus @default(OPEN)
+  resolvedAt   DateTime?
 
   // Relations
-  companyId   String
-  company     Company @relation(fields: [companyId], references: [id])
-  createdById String
-  createdBy   User    @relation("CreatedBy", fields: [createdById], references: [id])
+  companyId    String
+  company      Company      @relation(fields: [companyId], references: [id])
+  createdById  String
+  createdBy    User         @relation("CreatedByTickets", fields: [createdById], references: [id])
+  assignedToId String?
+  assignedTo   User?        @relation("AssignedTickets", fields: [assignedToId], references: [id])
+
+  messages     TicketMessage[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model TicketMessage {
+  id         String  @id @default(uuid())
+  body       String  @db.Text
+  isInternal Boolean @default(false) // internal note visible only to admins
+  senderType String  @default("USER") // "USER" | "ADMIN"
+
+  ticketId   String
+  ticket     Ticket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User    @relation("SentMessages", fields: [senderId], references: [id])
+
+  createdAt  DateTime @default(now())
 }
 
 enum Priority {
   LOW
   MEDIUM
   HIGH
+  URGENT
 }
 
 enum TicketStatus {
   OPEN
   IN_PROGRESS
+  ON_HOLD
   RESOLVED
   CLOSED
 }

@@ -14,6 +14,7 @@ import { MailModule } from './mail/mail.module';
 import { BroadcastModule } from './broadcast/broadcast.module';
 import { BlogModule } from './blog/blog.module';
 import { AuditModule } from './audit/audit.module';
+import { TicketModule } from './ticket/ticket.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { AuditModule } from './audit/audit.module';
     BroadcastModule,
     BlogModule,
     AuditModule,
+    TicketModule,
   ],
   controllers: [AppController],
   providers: [AppService],

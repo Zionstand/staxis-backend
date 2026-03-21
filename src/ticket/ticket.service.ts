@@ -1,0 +1,413 @@
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from 'src/prisma/prisma.service';
+import { MailService } from 'src/mail/mail.service';
+import { TicketStatus } from 'generated/prisma/enums';
+import {
+  CreateTicketDto,
+  ReplyTicketDto,
+  UpdateTicketStatusDto,
+} from './dto/ticket.dto';
+
+const ticketSelect = {
+  id: true,
+  ticketNumber: true,
+  subject: true,
+  category: true,
+  priority: true,
+  status: true,
+  resolvedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  company: { select: { id: true, name: true } },
+  createdBy: {
+    select: { id: true, firstName: true, lastName: true, email: true },
+  },
+  assignedTo: {
+    select: { id: true, firstName: true, lastName: true, email: true },
+  },
+};
+
+@Injectable()
+export class TicketService {
+  constructor(
+    private prisma: PrismaService,
+    private mail: MailService,
+  ) {}
+
+  // ─── Subscriber ────────────────────────────────────────────────────────────
+
+  async createTicket(userId: string, dto: CreateTicketDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        companyId: true,
+      },
+    });
+    if (!user?.companyId) {
+      throw new ForbiddenException('User has no company');
+    }
+
+    const ticket = await this.prisma.ticket.create({
+      data: {
+        subject: dto.subject,
+        description: dto.description,
+        category: dto.category ?? 'GENERAL',
+        priority: dto.priority ?? 'LOW',
+        companyId: user.companyId,
+        createdById: userId,
+      },
+      select: ticketSelect,
+    });
+
+    // Notify admins async
+    this.notifyAdminsNewTicket(ticket, user).catch(() => {});
+
+    return ticket;
+  }
+
+  async getUserTickets(
+    userId: string,
+    status?: TicketStatus,
+    search?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+
+    return this.prisma.ticket.findMany({
+      where: {
+        companyId: user?.companyId ?? '__none__',
+        ...(status ? { status } : {}),
+        ...(search
+          ? {
+              OR: [
+                { subject: { contains: search, mode: 'insensitive' } },
+                { description: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      select: ticketSelect,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getUserTicketDetail(userId: string, ticketId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+
+    const ticket = await this.prisma.ticket.findFirst({
+      where: { id: ticketId, companyId: user?.companyId ?? '__none__' },
+      include: {
+        createdBy: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        assignedTo: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        company: { select: { id: true, name: true } },
+        messages: {
+          where: { isInternal: false },
+          orderBy: { createdAt: 'asc' },
+          include: {
+            sender: {
+              select: { id: true, firstName: true, lastName: true, role: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    return ticket;
+  }
+
+  async replyToTicket(userId: string, ticketId: string, dto: ReplyTicketDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        companyId: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        role: true,
+      },
+    });
+
+    const ticket = await this.prisma.ticket.findFirst({
+      where: { id: ticketId, companyId: user?.companyId ?? '__none__' },
+    });
+    if (!ticket) throw new NotFoundException('Ticket not found');
+
+    const message = await this.prisma.ticketMessage.create({
+      data: {
+        body: dto.body,
+        isInternal: false,
+        senderType: 'USER',
+        ticketId,
+        senderId: userId,
+      },
+      include: {
+        sender: {
+          select: { id: true, firstName: true, lastName: true, role: true },
+        },
+      },
+    });
+
+    // Bump ticket to OPEN if it was resolved/closed and user replies
+    if (ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') {
+      await this.prisma.ticket.update({
+        where: { id: ticketId },
+        data: { status: 'OPEN', resolvedAt: null },
+      });
+    } else {
+      await this.prisma.ticket.update({
+        where: { id: ticketId },
+        data: { updatedAt: new Date() },
+      });
+    }
+
+    // Notify admins of the customer reply
+    this.notifyAdminsUserReply(ticket, user, message.body).catch(() => {});
+
+    return message;
+  }
+
+  // ─── Admin ──────────────────────────────────────────────────────────────────
+
+  async getAdminTickets(
+    status?: TicketStatus,
+    priority?: string,
+    search?: string,
+  ) {
+    return this.prisma.ticket.findMany({
+      where: {
+        ...(status ? { status } : {}),
+        ...(priority ? { priority: priority as any } : {}),
+        ...(search
+          ? {
+              OR: [
+                { subject: { contains: search, mode: 'insensitive' } },
+                { company: { name: { contains: search, mode: 'insensitive' } } },
+                {
+                  createdBy: {
+                    OR: [
+                      {
+                        firstName: { contains: search, mode: 'insensitive' },
+                      },
+                      { lastName: { contains: search, mode: 'insensitive' } },
+                      { email: { contains: search, mode: 'insensitive' } },
+                    ],
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
+      select: ticketSelect,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getAdminTicketDetail(ticketId: string) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: {
+        createdBy: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        assignedTo: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        company: { select: { id: true, name: true } },
+        messages: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            sender: {
+              select: { id: true, firstName: true, lastName: true, role: true },
+            },
+          },
+        },
+      },
+    });
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    return ticket;
+  }
+
+  async adminReply(adminId: string, ticketId: string, dto: ReplyTicketDto) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: {
+        createdBy: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+    if (!ticket) throw new NotFoundException('Ticket not found');
+
+    const message = await this.prisma.ticketMessage.create({
+      data: {
+        body: dto.body,
+        isInternal: dto.isInternal ?? false,
+        senderType: 'ADMIN',
+        ticketId,
+        senderId: adminId,
+      },
+      include: {
+        sender: {
+          select: { id: true, firstName: true, lastName: true, role: true },
+        },
+      },
+    });
+
+    // Move to IN_PROGRESS if still OPEN
+    if (ticket.status === 'OPEN' && !dto.isInternal) {
+      await this.prisma.ticket.update({
+        where: { id: ticketId },
+        data: { status: 'IN_PROGRESS' },
+      });
+    }
+
+    // Notify subscriber (only for public replies)
+    if (!dto.isInternal) {
+      this.notifyUserReply(ticket, dto.body).catch(() => {});
+    }
+
+    return message;
+  }
+
+  async updateTicketStatus(ticketId: string, dto: UpdateTicketStatusDto) {
+    const resolvedAt =
+      dto.status === 'RESOLVED' || dto.status === 'CLOSED' ? new Date() : null;
+
+    return this.prisma.ticket.update({
+      where: { id: ticketId },
+      data: {
+        status: dto.status,
+        resolvedAt,
+        ...(dto.assignedToId !== undefined
+          ? { assignedToId: dto.assignedToId || null }
+          : {}),
+      },
+      select: ticketSelect,
+    });
+  }
+
+  // ─── Stats ──────────────────────────────────────────────────────────────────
+
+  async getAdminStats() {
+    const [open, inProgress, onHold, resolved] = await Promise.all([
+      this.prisma.ticket.count({ where: { status: 'OPEN' } }),
+      this.prisma.ticket.count({ where: { status: 'IN_PROGRESS' } }),
+      this.prisma.ticket.count({ where: { status: 'ON_HOLD' } }),
+      this.prisma.ticket.count({ where: { status: 'RESOLVED' } }),
+    ]);
+    return { open, inProgress, onHold, resolved };
+  }
+
+  async getUserOpenTicketsCount(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+    return this.prisma.ticket.count({
+      where: {
+        companyId: user?.companyId ?? '__none__',
+        status: { in: ['OPEN', 'IN_PROGRESS', 'ON_HOLD'] },
+      },
+    });
+  }
+
+  // ─── Email helpers ───────────────────────────────────────────────────────────
+
+  private async notifyAdminsUserReply(ticket: any, user: any, body: string) {
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'ADMIN', isDeleted: false },
+      select: { email: true, firstName: true, lastName: true },
+    });
+
+    const html = `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+        <h2 style="color:#111">Customer replied on Ticket #${ticket.ticketNumber}</h2>
+        <p><strong>Subject:</strong> ${ticket.subject}</p>
+        <p><strong>From:</strong> ${user.firstName} ${user.lastName} (${user.email})</p>
+        <hr/>
+        <p style="white-space:pre-wrap">${body}</p>
+        <p style="margin-top:24px">
+          <a href="${process.env.FRONTEND_URL}/a/tickets/${ticket.id}"
+             style="background:#e11d48;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">
+            View Ticket
+          </a>
+        </p>
+      </div>`;
+
+    for (const admin of admins) {
+      await this.mail.sendMail({
+        toEmail: admin.email,
+        toName: `${admin.firstName} ${admin.lastName}`,
+        subject: `[Ticket #${ticket.ticketNumber}] Customer replied: ${ticket.subject}`,
+        html,
+      });
+    }
+  }
+
+  private async notifyAdminsNewTicket(ticket: any, user: any) {
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'ADMIN', isDeleted: false },
+      select: { email: true, firstName: true, lastName: true },
+    });
+
+    const html = `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+        <h2 style="color:#111">New Support Ticket #${ticket.ticketNumber}</h2>
+        <p><strong>Subject:</strong> ${ticket.subject}</p>
+        <p><strong>From:</strong> ${user.firstName} ${user.lastName} (${user.email})</p>
+        <p><strong>Company:</strong> ${ticket.company?.name ?? '—'}</p>
+        <p><strong>Priority:</strong> ${ticket.priority}</p>
+        <p><strong>Category:</strong> ${ticket.category}</p>
+        <hr/>
+        <p style="white-space:pre-wrap">${ticket.description}</p>
+      </div>`;
+
+    for (const admin of admins) {
+      await this.mail.sendMail({
+        toEmail: admin.email,
+        toName: `${admin.firstName} ${admin.lastName}`,
+        subject: `[Ticket #${ticket.ticketNumber}] ${ticket.subject}`,
+        html,
+      });
+    }
+  }
+
+  private async notifyUserReply(ticket: any, body: string) {
+    const html = `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+        <h2 style="color:#111">New reply on your ticket #${ticket.ticketNumber}</h2>
+        <p><strong>Subject:</strong> ${ticket.subject}</p>
+        <hr/>
+        <p style="white-space:pre-wrap">${body}</p>
+        <p style="margin-top:24px">
+          <a href="${process.env.FRONTEND_URL}/support/${ticket.id}"
+             style="background:#e11d48;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">
+            View Ticket
+          </a>
+        </p>
+      </div>`;
+
+    await this.mail.sendMail({
+      toEmail: ticket.createdBy.email,
+      toName: `${ticket.createdBy.firstName} ${ticket.createdBy.lastName}`,
+      subject: `[Ticket #${ticket.ticketNumber}] New reply: ${ticket.subject}`,
+      html,
+    });
+  }
+}
