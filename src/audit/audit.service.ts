@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { SubmitAuditDto } from './dto/submit-audit.dto';
@@ -77,14 +81,27 @@ export class AuditService {
     for (const answer of dto.answers) {
       const question = questions.find((q) => q.id === answer.questionId);
       const option = question?.options.find((o) => o.id === answer.optionId);
-      if (!option) throw new BadRequestException(`Invalid option for question ${answer.questionId}`);
-      answerMap.set(answer.questionId, { optionId: answer.optionId, score: option.score });
+      if (!option)
+        throw new BadRequestException(
+          `Invalid option for question ${answer.questionId}`,
+        );
+      answerMap.set(answer.questionId, {
+        optionId: answer.optionId,
+        score: option.score,
+      });
     }
 
     // Calculate per-track scores
-    const trackScores = new Map<string, { earned: number; max: number; trackId: string }>();
+    const trackScores = new Map<
+      string,
+      { earned: number; max: number; trackId: string }
+    >();
     for (const q of questions) {
-      const existing = trackScores.get(q.trackId) ?? { earned: 0, max: 0, trackId: q.trackId };
+      const existing = trackScores.get(q.trackId) ?? {
+        earned: 0,
+        max: 0,
+        trackId: q.trackId,
+      };
       const best = Math.max(...q.options.map((o) => o.score), 0);
       const earned = answerMap.get(q.id)?.score ?? 0;
       trackScores.set(q.trackId, {
@@ -94,7 +111,10 @@ export class AuditService {
       });
     }
 
-    const totalEarned = [...trackScores.values()].reduce((s, v) => s + v.earned, 0);
+    const totalEarned = [...trackScores.values()].reduce(
+      (s, v) => s + v.earned,
+      0,
+    );
     const totalMax = [...trackScores.values()].reduce((s, v) => s + v.max, 0);
 
     // Resolve recommendations via thresholds
@@ -116,7 +136,9 @@ export class AuditService {
       if (scores.max === 0) continue;
       const pct = (scores.earned / scores.max) * 100;
       const trackThresholds = thresholds.filter((t) => t.trackId === trackId);
-      const match = trackThresholds.find((t) => pct >= t.minScore && pct <= t.maxScore);
+      const match = trackThresholds.find(
+        (t) => pct >= t.minScore && pct <= t.maxScore,
+      );
       if (match) {
         recommendations.push({
           trackId,
@@ -178,12 +200,23 @@ export class AuditService {
       trackScores: Object.fromEntries(
         [...trackScores.entries()].map(([id, v]) => [
           id,
-          { earned: v.earned, max: v.max, pct: v.max > 0 ? Math.round((v.earned / v.max) * 100) : 0 },
+          {
+            earned: v.earned,
+            max: v.max,
+            pct: v.max > 0 ? Math.round((v.earned / v.max) * 100) : 0,
+          },
         ]),
       ),
       recommendations: submission.recommendations.map((r) => ({
-        track: { id: r.track.id, title: r.track.title, label: r.track.label, color: r.track.color },
-        plan: r.plan ? { id: r.plan.id, name: r.plan.name, price: r.plan.price } : null,
+        track: {
+          id: r.track.id,
+          title: r.track.title,
+          label: r.track.label,
+          color: r.track.color,
+        },
+        plan: r.plan
+          ? { id: r.plan.id, name: r.plan.name, price: r.plan.price }
+          : null,
         scorePct: Math.round(r.scorePct),
         label: r.label,
       })),
@@ -209,7 +242,10 @@ export class AuditService {
       },
       totalScore: submission.totalScore,
       maxScore: submission.maxScore,
-      scorePct: submission.maxScore > 0 ? Math.round((submission.totalScore / submission.maxScore) * 100) : 0,
+      scorePct:
+        submission.maxScore > 0
+          ? Math.round((submission.totalScore / submission.maxScore) * 100)
+          : 0,
       recommendations: submission.recommendations.map((r: any) => ({
         track: r.track?.title,
         plan: r.plan?.name ?? null,
@@ -246,7 +282,10 @@ export class AuditService {
         : scorePct <= 59
           ? { label: 'At Risk — Significant Gaps Present', color: '#d97706' }
           : scorePct <= 79
-            ? { label: 'Developing — Foundational Gaps Remain', color: '#2563eb' }
+            ? {
+                label: 'Developing — Foundational Gaps Remain',
+                color: '#2563eb',
+              }
             : { label: 'Managed — Continue Strengthening', color: '#16a34a' };
 
     const recsHtml =
@@ -317,9 +356,9 @@ export class AuditService {
             <p style="margin:0 0 20px;color:#64748b;font-size:14px;line-height:1.6;">
               Ready to address these gaps? Create your account and your recommended plans will be pre-selected for you.
             </p>
-            <a href="${process.env.FRONTEND_URL ?? 'https://staxis.zionstand.com'}/auth/register"
+            <a href="${process.env.FRONTEND_URL ?? 'https://staxis.zionstand.com'}/auth?tab=register"
                style="display:inline-block;background:#0d0203;color:#ffffff;text-decoration:none;padding:12px 32px;border-radius:8px;font-weight:700;font-size:14px;">
-              Get Started →
+              Get Started
             </a>
           </td>
         </tr>
@@ -367,7 +406,13 @@ export class AuditService {
         order: dto.order ?? 0,
         isActive: dto.isActive ?? true,
         options: dto.options
-          ? { create: dto.options.map((o, i) => ({ text: o.text, score: o.score, order: o.order ?? i })) }
+          ? {
+              create: dto.options.map((o, i) => ({
+                text: o.text,
+                score: o.score,
+                order: o.order ?? i,
+              })),
+            }
           : undefined,
       },
       include: { options: { orderBy: { order: 'asc' } }, track: true },
@@ -392,7 +437,10 @@ export class AuditService {
   async reorderQuestions(dto: ReorderQuestionsDto) {
     await Promise.all(
       dto.items.map((item) =>
-        this.prisma.auditQuestion.update({ where: { id: item.id }, data: { order: item.order } }),
+        this.prisma.auditQuestion.update({
+          where: { id: item.id },
+          data: { order: item.order },
+        }),
       ),
     );
     return { message: 'Questions reordered' };
@@ -403,13 +451,25 @@ export class AuditService {
   async createOption(questionId: string, dto: CreateOptionDto) {
     await this.findQuestionOrThrow(questionId);
     return this.prisma.auditOption.create({
-      data: { questionId, text: dto.text, score: dto.score, order: dto.order ?? 0 },
+      data: {
+        questionId,
+        text: dto.text,
+        score: dto.score,
+        order: dto.order ?? 0,
+      },
     });
   }
 
-  async updateOption(questionId: string, optionId: string, dto: UpdateOptionDto) {
+  async updateOption(
+    questionId: string,
+    optionId: string,
+    dto: UpdateOptionDto,
+  ) {
     await this.findOptionOrThrow(questionId, optionId);
-    return this.prisma.auditOption.update({ where: { id: optionId }, data: dto });
+    return this.prisma.auditOption.update({
+      where: { id: optionId },
+      data: dto,
+    });
   }
 
   async deleteOption(questionId: string, optionId: string) {
@@ -468,7 +528,12 @@ export class AuditService {
       orderBy: { createdAt: 'desc' },
       include: {
         recommendations: {
-          include: { track: { select: { id: true, title: true, label: true, color: true } }, plan: { select: { id: true, name: true } } },
+          include: {
+            track: {
+              select: { id: true, title: true, label: true, color: true },
+            },
+            plan: { select: { id: true, name: true } },
+          },
         },
       },
     });
@@ -481,14 +546,20 @@ export class AuditService {
         answers: {
           include: {
             question: {
-              include: { track: { select: { id: true, title: true, label: true, color: true } } },
+              include: {
+                track: {
+                  select: { id: true, title: true, label: true, color: true },
+                },
+              },
             },
             option: true,
           },
         },
         recommendations: {
           include: {
-            track: { select: { id: true, title: true, label: true, color: true } },
+            track: {
+              select: { id: true, title: true, label: true, color: true },
+            },
             plan: { select: { id: true, name: true, price: true } },
           },
         },
@@ -501,7 +572,10 @@ export class AuditService {
   async updateFollowUp(id: string, status: FollowUpStatus, notes?: string) {
     return this.prisma.auditSubmission.update({
       where: { id },
-      data: { followUpStatus: status, ...(notes !== undefined && { followUpNotes: notes }) },
+      data: {
+        followUpStatus: status,
+        ...(notes !== undefined && { followUpNotes: notes }),
+      },
     });
   }
 
@@ -525,23 +599,48 @@ export class AuditService {
     };
 
     const headers = [
-      'Name', 'Email', 'Company', 'Role', 'Team Size', 'Phone',
-      'Industry', 'Pain Point', 'Score', 'Max Score', 'Score %',
-      'Follow Up Status', 'Recommendations', 'Submitted At',
+      'Name',
+      'Email',
+      'Company',
+      'Role',
+      'Team Size',
+      'Phone',
+      'Industry',
+      'Pain Point',
+      'Score',
+      'Max Score',
+      'Score %',
+      'Follow Up Status',
+      'Recommendations',
+      'Submitted At',
     ];
 
     const rows = submissions.map((s) => {
-      const scorePct = s.maxScore > 0 ? Math.round((s.totalScore / s.maxScore) * 100) : 0;
+      const scorePct =
+        s.maxScore > 0 ? Math.round((s.totalScore / s.maxScore) * 100) : 0;
       const recs = s.recommendations
-        .map((r) => `${r.track?.title ?? ''}${r.plan ? ` → ${r.plan.name}` : ''}`)
+        .map(
+          (r) => `${r.track?.title ?? ''}${r.plan ? ` → ${r.plan.name}` : ''}`,
+        )
         .join(' | ');
       return [
-        s.name, s.email, s.company, s.role, s.teamSize,
-        s.phone ?? '', s.industry ?? '', s.painPoint ?? '',
-        String(s.totalScore), String(s.maxScore), `${scorePct}%`,
-        s.followUpStatus, recs,
+        s.name,
+        s.email,
+        s.company,
+        s.role,
+        s.teamSize,
+        s.phone ?? '',
+        s.industry ?? '',
+        s.painPoint ?? '',
+        String(s.totalScore),
+        String(s.maxScore),
+        `${scorePct}%`,
+        s.followUpStatus,
+        recs,
         new Date(s.createdAt).toISOString(),
-      ].map(escape).join(',');
+      ]
+        .map(escape)
+        .join(',');
     });
 
     return [headers.join(','), ...rows].join('\r\n');
@@ -556,7 +655,9 @@ export class AuditService {
   }
 
   private async findOptionOrThrow(questionId: string, optionId: string) {
-    const o = await this.prisma.auditOption.findFirst({ where: { id: optionId, questionId } });
+    const o = await this.prisma.auditOption.findFirst({
+      where: { id: optionId, questionId },
+    });
     if (!o) throw new NotFoundException('Option not found');
     return o;
   }

@@ -15,17 +15,19 @@ export class MailService {
     );
   }
 
-  /** Send an email to a single recipient. */
+  /** Send an email to a single recipient, with optional PDF attachment. */
   async sendMail({
     toEmail,
     toName,
     subject,
     html,
+    attachment,
   }: {
     toEmail: string;
     toName: string;
     subject: string;
     html: string;
+    attachment?: { filename: string; base64Content: string };
   }): Promise<void> {
     try {
       await this.mailjet.post('send', { version: 'v3.1' }).request({
@@ -38,6 +40,17 @@ export class MailService {
             To: [{ Email: toEmail, Name: toName }],
             Subject: subject,
             HTMLPart: html,
+            ...(attachment
+              ? {
+                  Attachments: [
+                    {
+                      ContentType: 'application/pdf',
+                      Filename: attachment.filename,
+                      Base64Content: attachment.base64Content,
+                    },
+                  ],
+                }
+              : {}),
           },
         ],
       });

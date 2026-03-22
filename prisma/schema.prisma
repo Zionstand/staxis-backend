@@ -114,6 +114,7 @@ model Company {
   users        User[]
   tickets      Ticket[]
   transactions Transaction[]
+  invoices     Invoice[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 }
@@ -236,6 +237,23 @@ model SeoPage {
   twitterCard   String   @default("summary_large_image")
   noIndex       Boolean  @default(false)
   updatedAt     DateTime @updatedAt
+}
+
+// Invoices — generated on each successful payment
+model Invoice {
+  id            String   @id @default(uuid())
+  invoiceNumber Int      @unique @default(autoincrement())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id])
+  planNames     String[] // snapshot of plan names at time of payment
+  subtotal      Float    // pre-discount amount
+  discount      Float    @default(0)
+  total         Float    // final amount paid
+  billingCycle  String   @default("monthly")
+  paystackRef   String?  @unique
+  paidAt        DateTime @default(now())
+  nextBilling   DateTime?
+  createdAt     DateTime @default(now())
 }
 
 // 4. Billing History (Logic for image_0707f7.png)

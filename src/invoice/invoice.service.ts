@@ -1,0 +1,324 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from 'src/prisma/prisma.service';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const PDFDocument = require('pdfkit');
+
+// ─── Brand constants ──────────────────────────────────────────────────────────
+const BRAND = {
+  name: 'Staxis',
+  company: 'Zionstand Digital Technologies Limited',
+  rc: 'RC: 7676055',
+  address: 'Lagos, Nigeria',
+  email: process.env.SUPPORT_EMAIL_ADDRESS ?? 'support@staxis.io',
+  website: process.env.FRONTEND_URL ?? 'https://staxis.io',
+  accent: '#e11d48',   // primary red
+  dark: '#0f172a',
+  muted: '#64748b',
+  light: '#f8fafc',
+  border: '#e2e8f0',
+};
+
+export interface InvoiceData {
+  invoiceNumber: number;
+  companyName: string;
+  companyAddress?: string | null;
+  companyEmail: string;
+  planNames: string[];
+  planPrices: { name: string; price: number }[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  billingCycle: string;
+  paystackRef: string;
+  paidAt: Date;
+  nextBilling: Date;
+}
+
+@Injectable()
+export class InvoiceService {
+  constructor(private prisma: PrismaService) {}
+
+  /**
+   * Create an Invoice record in DB and return its number.
+   */
+  async createInvoiceRecord(data: {
+    companyId: string;
+    planNames: string[];
+    subtotal: number;
+    discount: number;
+    total: number;
+    billingCycle: string;
+    paystackRef: string;
+    nextBilling: Date;
+  }) {
+    return this.prisma.invoice.create({
+      data: {
+        companyId: data.companyId,
+        planNames: data.planNames,
+        subtotal: data.subtotal,
+        discount: data.discount,
+        total: data.total,
+        billingCycle: data.billingCycle,
+        paystackRef: data.paystackRef,
+        nextBilling: data.nextBilling,
+      },
+    });
+  }
+
+  /**
+   * Generate a PDF invoice buffer. Returns a base64-encoded string
+   * ready for Mailjet attachment.
+   */
+  generatePdfBase64(data: InvoiceData): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 50, size: 'A4' });
+      const chunks: Buffer[] = [];
+
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () =>
+        resolve(Buffer.concat(chunks).toString('base64')),
+      );
+      doc.on('error', reject);
+
+      const W = 595 - 100; // usable width (A4 minus 2×50 margin)
+      const cycleLabel = this.cycleLabel(data.billingCycle);
+
+      // ── Header ────────────────────────────────────────────────────────────
+      doc.rect(0, 0, 595, 90).fill(BRAND.dark);
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(22)
+        .fillColor('#ffffff')
+        .text(BRAND.name.toUpperCase(), 50, 28, { continued: true })
+        .font('Helvetica')
+        .fontSize(9)
+        .fillColor('#94a3b8')
+        .text(`  by ${BRAND.company}`, { continued: false });
+
+      doc
+        .fontSize(8)
+        .fillColor('#94a3b8')
+        .text(`${BRAND.address}  ·  ${BRAND.email}  ·  ${BRAND.website}`, 50, 55);
+
+      doc.fillColor('#ffffff').fontSize(8).text(BRAND.rc, 50, 68);
+
+      // ── INVOICE label + number ─────────────────────────────────────────────
+      doc.moveDown(2);
+      const invoiceTop = doc.y;
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(20)
+        .fillColor(BRAND.dark)
+        .text('INVOICE', 50, invoiceTop);
+
+      doc
+        .font('Helvetica')
+        .fontSize(10)
+        .fillColor(BRAND.muted)
+        .text(
+          `#INV-${String(data.invoiceNumber).padStart(6, '0')}`,
+          50,
+          invoiceTop + 26,
+        );
+
+      // ── PAID stamp ────────────────────────────────────────────────────────
+      doc
+        .rect(440, invoiceTop, 105, 36)
+        .fillAndStroke('#dcfce7', '#16a34a');
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(14)
+        .fillColor('#16a34a')
+        .text('PAID', 448, invoiceTop + 10, { width: 89, align: 'center' });
+
+      doc.moveDown(0.5);
+
+      // ── Bill To / Invoice meta (two-column) ───────────────────────────────
+      const metaTop = invoiceTop + 60;
+
+      // Left: Bill To
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .fillColor(BRAND.muted)
+        .text('BILL TO', 50, metaTop);
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(11)
+        .fillColor(BRAND.dark)
+        .text(data.companyName, 50, metaTop + 14);
+
+      doc
+        .font('Helvetica')
+        .fontSize(9)
+        .fillColor(BRAND.muted)
+        .text(data.companyEmail, 50, metaTop + 30);
+
+      if (data.companyAddress) {
+        doc.text(data.companyAddress, 50, metaTop + 44);
+      }
+
+      // Right: Invoice details
+      const rightX = 380;
+      const rows: [string, string][] = [
+        ['Invoice Date:', data.paidAt.toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' })],
+        ['Invoice No.:', `INV-${String(data.invoiceNumber).padStart(6, '0')}`],
+        ['Billing Cycle:', cycleLabel],
+        ['Service Period:', `${data.paidAt.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })}`],
+        ['Reference:', data.paystackRef],
+      ];
+
+      rows.forEach(([label, value], i) => {
+        const y = metaTop + i * 16;
+        doc.font('Helvetica-Bold').fontSize(8).fillColor(BRAND.muted).text(label, rightX, y, { width: 90, align: 'right' });
+        doc.font('Helvetica').fontSize(8).fillColor(BRAND.dark).text(value, rightX + 95, y, { width: 120 });
+      });
+
+      // ── Line items table ──────────────────────────────────────────────────
+      const tableTop = metaTop + 115;
+
+      // Table header
+      doc.rect(50, tableTop, W, 24).fill(BRAND.dark);
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#ffffff');
+      doc.text('Description', 60, tableTop + 7);
+      doc.text('Cycle', 310, tableTop + 7, { width: 80, align: 'center' });
+      doc.text('Amount', 440, tableTop + 7, { width: 100, align: 'right' });
+
+      // Rows
+      let rowY = tableTop + 24;
+      data.planPrices.forEach((plan, i) => {
+        const bg = i % 2 === 0 ? '#ffffff' : BRAND.light;
+        doc.rect(50, rowY, W, 26).fill(bg);
+        doc.font('Helvetica').fontSize(9).fillColor(BRAND.dark);
+        doc.text(plan.name, 60, rowY + 8);
+        doc.text(cycleLabel, 310, rowY + 8, { width: 80, align: 'center' });
+        doc
+          .text(
+            `₦${plan.price.toLocaleString('en-NG')}`,
+            440,
+            rowY + 8,
+            { width: 100, align: 'right' },
+          );
+        rowY += 26;
+      });
+
+      // ── Totals ────────────────────────────────────────────────────────────
+      doc.rect(50, rowY, W, 1).fill(BRAND.border);
+      rowY += 8;
+
+      const totalsX = 380;
+
+      if (data.discount > 0) {
+        this.totalRow(doc, 'Subtotal', `₦${data.subtotal.toLocaleString('en-NG')}`, totalsX, rowY, false);
+        rowY += 22;
+        this.totalRow(doc, 'Bundle Discount', `-₦${data.discount.toLocaleString('en-NG')}`, totalsX, rowY, false, '#16a34a');
+        rowY += 22;
+        doc.rect(totalsX, rowY, W - (totalsX - 50), 1).fill(BRAND.border);
+        rowY += 8;
+      }
+
+      // Total row highlight
+      doc.rect(totalsX, rowY, W - (totalsX - 50), 32).fill(BRAND.dark);
+      doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff');
+      doc.text('TOTAL PAID', totalsX + 8, rowY + 9, { width: 120 });
+      doc.text(
+        `₦${data.total.toLocaleString('en-NG')}`,
+        totalsX + 8,
+        rowY + 9,
+        { width: W - (totalsX - 50) - 16, align: 'right' },
+      );
+      rowY += 50;
+
+      // ── Payment info ──────────────────────────────────────────────────────
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .fillColor(BRAND.muted)
+        .text('PAYMENT INFORMATION', 50, rowY);
+
+      rowY += 14;
+      doc.font('Helvetica').fontSize(9).fillColor(BRAND.dark);
+      doc.text(`Method: Paystack (Card / Bank Transfer)`, 50, rowY);
+      doc.text(`Transaction Reference: ${data.paystackRef}`, 50, rowY + 14);
+      doc.text(
+        `Payment Date: ${data.paidAt.toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+        50,
+        rowY + 28,
+      );
+
+      // ── Footer ────────────────────────────────────────────────────────────
+      const footerY = 760;
+      doc.rect(0, footerY, 595, 82).fill(BRAND.light);
+      doc.rect(0, footerY, 595, 1).fill(BRAND.border);
+
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor(BRAND.muted)
+        .text(
+          `This is a computer-generated invoice and does not require a physical signature.`,
+          50,
+          footerY + 12,
+          { width: W, align: 'center' },
+        );
+
+      doc
+        .fontSize(8)
+        .text(
+          `Questions? Contact us at ${BRAND.email}`,
+          50,
+          footerY + 28,
+          { width: W, align: 'center' },
+        );
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .fillColor(BRAND.muted)
+        .text(
+          `© ${new Date().getFullYear()} ${BRAND.company}  ·  ${BRAND.rc}`,
+          50,
+          footerY + 46,
+          { width: W, align: 'center' },
+        );
+
+      doc.end();
+    });
+  }
+
+  // ── helpers ─────────────────────────────────────────────────────────────────
+
+  private totalRow(
+    doc: PDFKit.PDFDocument,
+    label: string,
+    value: string,
+    x: number,
+    y: number,
+    bold: boolean,
+    color = BRAND.dark,
+  ) {
+    const availW = 595 - 50 - (x - 50);
+    doc
+      .font(bold ? 'Helvetica-Bold' : 'Helvetica')
+      .fontSize(9)
+      .fillColor(BRAND.muted)
+      .text(label, x + 8, y + 5, { width: 100 });
+    doc
+      .font(bold ? 'Helvetica-Bold' : 'Helvetica')
+      .fontSize(9)
+      .fillColor(color)
+      .text(value, x + 8, y + 5, { width: availW - 16, align: 'right' });
+  }
+
+  private cycleLabel(cycle: string) {
+    return cycle === 'annually'
+      ? 'Annual'
+      : cycle === 'quarterly'
+        ? 'Quarterly'
+        : 'Monthly';
+  }
+}

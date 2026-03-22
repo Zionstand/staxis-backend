@@ -6,6 +6,7 @@ import {
 import { PrismaService } from 'src/prisma/prisma.service';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
 import { MailService } from 'src/mail/mail.service';
+import { InvoiceService } from 'src/invoice/invoice.service';
 import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
 import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
 
@@ -14,6 +15,7 @@ export class PaymentService {
   constructor(
     private prisma: PrismaService,
     private mail: MailService,
+    private invoiceService: InvoiceService,
   ) {}
 
   async verifyPayment(userId: string, dto: VerifyPaymentDto) {
@@ -92,10 +94,10 @@ export class PaymentService {
       },
     });
 
-    // 5. Resolve plan IDs to names for the description
+    // 5. Resolve plan IDs to names + prices for the invoice
     const plans = await this.prisma.plan.findMany({
       where: { id: { in: dto.selectedPlans } },
-      select: { name: true },
+      select: { name: true, price: true },
     });
     const planNames = plans.map((p) => p.name);
     const cycleLabel =
@@ -123,8 +125,44 @@ export class PaymentService {
       data: { onboardingCompleted: true },
     });
 
-    // 7. Send emails (non-blocking — errors are swallowed by MailService)
+    // 7. Generate invoice record + PDF, then send emails (non-blocking)
     const paidAt = new Date();
+    const subtotal = dto.amount + (dto.discountAmount ?? 0);
+
+    // Create Invoice record and build PDF
+    let invoicePdfBase64: string | undefined;
+    let invoiceNumber = 0;
+    try {
+      const invoice = await this.invoiceService.createInvoiceRecord({
+        companyId: user.companyId,
+        planNames,
+        subtotal,
+        discount: dto.discountAmount ?? 0,
+        total: dto.amount,
+        billingCycle: cycle,
+        paystackRef: dto.reference,
+        nextBilling,
+      });
+      invoiceNumber = invoice.invoiceNumber;
+      invoicePdfBase64 = await this.invoiceService.generatePdfBase64({
+        invoiceNumber,
+        companyName: user.company!.name,
+        companyAddress: user.company!.address ?? null,
+        companyEmail: user.email,
+        planNames,
+        planPrices: plans.map((p) => ({ name: p.name, price: p.price })),
+        subtotal,
+        discount: dto.discountAmount ?? 0,
+        total: dto.amount,
+        billingCycle: cycle,
+        paystackRef: dto.reference,
+        paidAt,
+        nextBilling,
+      });
+    } catch (err) {
+      // Invoice generation must not block payment confirmation
+      console.error('Invoice generation failed:', err);
+    }
 
     await this.mail.sendMail({
       toEmail: user.email,
@@ -139,6 +177,14 @@ export class PaymentService {
         nextBilling,
         reference: dto.reference,
       }),
+      ...(invoicePdfBase64
+        ? {
+            attachment: {
+              filename: `Invoice-INV-${String(invoiceNumber).padStart(6, '0')}.pdf`,
+              base64Content: invoicePdfBase64,
+            },
+          }
+        : {}),
     });
 
     await this.mail.sendAdminMail({

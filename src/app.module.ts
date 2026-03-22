@@ -15,6 +15,8 @@ import { BroadcastModule } from './broadcast/broadcast.module';
 import { BlogModule } from './blog/blog.module';
 import { AuditModule } from './audit/audit.module';
 import { TicketModule } from './ticket/ticket.module';
+import { InvoiceModule } from './invoice/invoice.module';
+import { SchedulerModule } from './scheduler/scheduler.module';
 
 @Module({
   imports: [
@@ -32,6 +34,8 @@ import { TicketModule } from './ticket/ticket.module';
     BlogModule,
     AuditModule,
     TicketModule,
+    InvoiceModule,
+    SchedulerModule,
   ],
   controllers: [AppController],
   providers: [AppService],
