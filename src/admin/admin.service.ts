@@ -1,17 +1,22 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { AdminPosition } from 'generated/prisma/enums';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { MailService } from 'src/mail/mail.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import slugify from 'slugify';
 import * as bcrypt from 'bcryptjs';
 
 @Injectable()
 export class AdminService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private mail: MailService,
+  ) {}
 
   async createAdmin(createAdminDto: CreateAdminDto) {
     // Check if email already exists
@@ -213,5 +218,188 @@ export class AdminService {
       company: updated,
       message: `Subscription ${status.toLowerCase()}`,
     };
+  }
+
+  // ─── Admin Team ────────────────────────────────────────────────────────────
+
+  async getAdminTeam() {
+    const admins = await this.prisma.admin.findMany({
+      include: {
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phoneNumber: true,
+            image: true,
+          },
+        },
+        managedCompanies: {
+          select: {
+            companyId: true,
+            company: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return {
+      admins: admins.map((a) => ({
+        id: a.id,
+        userId: a.userId,
+        position: a.position,
+        firstName: a.user.firstName,
+        lastName: a.user.lastName,
+        email: a.user.email,
+        phoneNumber: a.user.phoneNumber,
+        image: a.user.image,
+        managedCompanies: a.managedCompanies.map((m) => m.company),
+      })),
+    };
+  }
+
+  // ─── IT Manager Assignment ─────────────────────────────────────────────────
+
+  private async requireSuperAdmin(userId: string) {
+    const admin = await this.prisma.admin.findFirst({
+      where: { userId },
+    });
+    if (!admin || admin.position !== AdminPosition.SUPER_ADMIN) {
+      throw new ForbiddenException('Only Super Admins can manage IT Managers');
+    }
+    return admin;
+  }
+
+  async getCompanyManagers(companyId: string) {
+    const managers = await this.prisma.companyManager.findMany({
+      where: { companyId },
+      include: {
+        admin: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phoneNumber: true,
+                image: true,
+              },
+            },
+          },
+        },
+        assignedBy: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { assignedAt: 'asc' },
+    });
+
+    return {
+      managers: managers.map((m) => ({
+        id: m.id,
+        adminId: m.adminId,
+        assignedAt: m.assignedAt,
+        assignedBy: `${m.assignedBy.firstName} ${m.assignedBy.lastName}`,
+        position: m.admin.position,
+        firstName: m.admin.user.firstName,
+        lastName: m.admin.user.lastName,
+        email: m.admin.user.email,
+        phoneNumber: m.admin.user.phoneNumber,
+        image: m.admin.user.image,
+      })),
+    };
+  }
+
+  async assignManager(
+    companyId: string,
+    adminId: string,
+    assignedByUserId: string,
+  ) {
+    await this.requireSuperAdmin(assignedByUserId);
+
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      include: {
+        users: { select: { email: true, firstName: true }, take: 1 },
+      },
+    });
+    if (!company) throw new NotFoundException('Company not found');
+
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: adminId },
+      include: {
+        user: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+    if (!admin) throw new NotFoundException('Admin not found');
+
+    const existing = await this.prisma.companyManager.findUnique({
+      where: { companyId_adminId: { companyId, adminId } },
+    });
+    if (existing) throw new ConflictException('Already assigned as IT Manager for this company');
+
+    const assignment = await this.prisma.companyManager.create({
+      data: { companyId, adminId, assignedById: assignedByUserId },
+    });
+
+    // Notify the assigned admin
+    this.mail
+      .sendMail({
+        toEmail: admin.user.email,
+        toName: admin.user.firstName,
+        subject: `You've been assigned as IT Manager — ${company.name}`,
+        html: `
+          <p>Hi ${admin.user.firstName},</p>
+          <p>You have been assigned as the <strong>IT Manager</strong> for <strong>${company.name}</strong>.</p>
+          <p>You can view and manage their tickets from your admin panel.</p>
+          <p>— Staxis Team</p>
+        `,
+      })
+      .catch(() => {});
+
+    // Notify the company's primary user
+    if (company.users[0]) {
+      this.mail
+        .sendMail({
+          toEmail: company.users[0].email,
+          toName: company.users[0].firstName,
+          subject: `Your IT Manager has been assigned — ${admin.user.firstName} ${admin.user.lastName}`,
+          html: `
+            <p>Hi ${company.users[0].firstName},</p>
+            <p>We're pleased to inform you that <strong>${admin.user.firstName} ${admin.user.lastName}</strong> has been assigned as your dedicated <strong>IT Manager</strong>.</p>
+            <p>You can view their contact details in the <strong>IT Manager</strong> section of your dashboard.</p>
+            <p>Feel free to reach out to them directly for any technical support needs.</p>
+            <p>— Staxis Team</p>
+          `,
+        })
+        .catch(() => {});
+    }
+
+    return { message: 'IT Manager assigned successfully', assignment };
+  }
+
+  async removeManager(
+    companyId: string,
+    adminId: string,
+    requestingUserId: string,
+  ) {
+    await this.requireSuperAdmin(requestingUserId);
+
+    const existing = await this.prisma.companyManager.findUnique({
+      where: { companyId_adminId: { companyId, adminId } },
+    });
+    if (!existing) throw new NotFoundException('Assignment not found');
+
+    await this.prisma.companyManager.delete({
+      where: { companyId_adminId: { companyId, adminId } },
+    });
+
+    return { message: 'IT Manager removed successfully' };
+  }
+
+  // For the user-facing IT Manager page
+  async getMyManagers(companyId: string) {
+    return this.getCompanyManagers(companyId);
   }
 }

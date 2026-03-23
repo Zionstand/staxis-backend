@@ -27,4 +27,9 @@ export class UserController {
   getDashboard(@Req() req: any) {
     return this.userService.getDashboardData(req.user.id);
   }
+
+  @Get('my-managers')
+  getMyManagers(@Req() req: any) {
+    return this.userService.getMyManagers(req.user.id);
+  }
 }

@@ -52,18 +52,20 @@ model User {
   assignedTickets  Ticket[]        @relation("AssignedTickets")
   ticketMessages   TicketMessage[] @relation("SentMessages")
 
-  admin           Admin?
-  sentBroadcasts  Broadcast[] @relation("SentBroadcasts")
-  posts           Post[]      @relation("AuthoredPosts")
+  admin                      Admin?
+  sentBroadcasts             Broadcast[]      @relation("SentBroadcasts")
+  posts                      Post[]           @relation("AuthoredPosts")
+  companyManagerAssignments  CompanyManager[] @relation("CompanyManagerAssignments")
 }
 
 model Admin {
-  id        String        @id @default(uuid())
-  userId    String        @unique
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
-  position  AdminPosition @default(ADMIN)
-  user      User          @relation(fields: [userId], references: [id])
+  id               String           @id @default(uuid())
+  userId           String           @unique
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  position         AdminPosition    @default(ADMIN)
+  user             User             @relation(fields: [userId], references: [id])
+  managedCompanies CompanyManager[]
 }
 
 enum AdminPosition {
@@ -115,6 +117,7 @@ model Company {
   tickets      Ticket[]
   transactions Transaction[]
   invoices     Invoice[]
+  managers     CompanyManager[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 }
@@ -130,6 +133,20 @@ enum SubStatus {
   ACTIVE
   PAST_DUE
   CANCELLED
+}
+
+// Company IT Manager assignments (many-to-many: Company ↔ Admin)
+model CompanyManager {
+  id           String   @id @default(uuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  adminId      String
+  admin        Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  assignedById String
+  assignedBy   User     @relation("CompanyManagerAssignments", fields: [assignedById], references: [id])
+  assignedAt   DateTime @default(now())
+
+  @@unique([companyId, adminId])
 }
 
 // 3. Ticketing System

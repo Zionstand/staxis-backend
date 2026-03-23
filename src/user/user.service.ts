@@ -139,4 +139,46 @@ export class UserService {
       openTicketsCount: company?.tickets?.length ?? 0,
     };
   }
+
+  async getMyManagers(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+    if (!user?.companyId) return { managers: [] };
+
+    const managers = await this.prisma.companyManager.findMany({
+      where: { companyId: user.companyId },
+      include: {
+        admin: {
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+                phoneNumber: true,
+                image: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { assignedAt: 'asc' },
+    });
+
+    return {
+      managers: managers.map((m) => ({
+        id: m.id,
+        adminId: m.adminId,
+        position: m.admin.position,
+        firstName: m.admin.user.firstName,
+        lastName: m.admin.user.lastName,
+        email: m.admin.user.email,
+        phoneNumber: m.admin.user.phoneNumber,
+        image: m.admin.user.image,
+        assignedAt: m.assignedAt,
+      })),
+    };
+  }
 }

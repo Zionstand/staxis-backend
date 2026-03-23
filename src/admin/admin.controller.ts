@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Patch,
   Param,
   Query,
+  Req,
   UseGuards,
   Post,
   HttpCode,
@@ -48,5 +50,38 @@ export class AdminController {
   @HttpCode(HttpStatus.CREATED)
   async createAdmin(@Body() createAdminDto: CreateAdminDto) {
     return this.adminService.createAdmin(createAdminDto);
+  }
+
+  // ─── Admin Team ─────────────────────────────────────────────────────────────
+
+  @Get('team')
+  getAdminTeam() {
+    return this.adminService.getAdminTeam();
+  }
+
+  // ─── IT Manager Assignment (Super Admin only) ────────────────────────────────
+
+  @Get('subscribers/:companyId/managers')
+  getCompanyManagers(@Param('companyId') companyId: string) {
+    return this.adminService.getCompanyManagers(companyId);
+  }
+
+  @Post('subscribers/:companyId/managers')
+  @HttpCode(HttpStatus.CREATED)
+  assignManager(
+    @Param('companyId') companyId: string,
+    @Body('adminId') adminId: string,
+    @Req() req: any,
+  ) {
+    return this.adminService.assignManager(companyId, adminId, req.user.id);
+  }
+
+  @Delete('subscribers/:companyId/managers/:adminId')
+  removeManager(
+    @Param('companyId') companyId: string,
+    @Param('adminId') adminId: string,
+    @Req() req: any,
+  ) {
+    return this.adminService.removeManager(companyId, adminId, req.user.id);
   }
 }
