@@ -130,12 +130,22 @@ export class AuthService {
       data: { refreshToken },
     });
 
+    const adminRecord =
+      user.role === 'ADMIN'
+        ? await this.prisma.admin.findFirst({
+            where: { userId: user.id },
+            select: { position: true },
+          })
+        : null;
+
     return {
       access_token: accessToken,
       refresh_token: refreshToken,
-      user: plainToClass(UserResponseDto, updatedUser, {
-        excludeExtraneousValues: true,
-      }),
+      user: plainToClass(
+        UserResponseDto,
+        { ...updatedUser, adminPosition: adminRecord?.position ?? null },
+        { excludeExtraneousValues: true },
+      ),
     };
   }
 
@@ -348,6 +358,7 @@ export class AuthService {
         role: true,
         onboardingCompleted: true,
         refreshToken: true,
+        admin: { select: { position: true } },
       },
     });
 
@@ -375,8 +386,12 @@ export class AuthService {
       data: { refreshToken: newRefreshToken },
     });
 
-    const { refreshToken: _omit, ...safeUser } = user;
-    return { accessToken, newRefreshToken, user: safeUser };
+    const { refreshToken: _omit, admin, ...safeUser } = user;
+    return {
+      accessToken,
+      newRefreshToken,
+      user: { ...safeUser, adminPosition: admin?.position ?? null },
+    };
   }
 
   // Expose session duration in ms so the controller can set consistent cookie maxAge

@@ -30,6 +30,7 @@ export class UserService {
         role: true,
         onboardingCompleted: true,
         createdAt: true,
+        admin: { select: { position: true } },
         company: {
           select: {
             id: true,
@@ -49,7 +50,11 @@ export class UserService {
       },
     });
     if (!user) throw new NotFoundException('User not found');
-    return user;
+    const { admin, ...rest } = user;
+    return {
+      ...rest,
+      adminPosition: admin?.position ?? null,
+    };
   }
 
   async changePassword(

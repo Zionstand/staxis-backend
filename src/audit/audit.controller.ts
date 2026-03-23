@@ -25,6 +25,8 @@ import {
 import { CreateThresholdDto, UpdateThresholdDto } from './dto/threshold.dto';
 import { Public } from 'src/decorators/public.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { PositionGuard } from 'src/auth/guards/position.guard';
+import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { FollowUpStatus } from 'generated/prisma/enums';
 
 @Controller('audit')
@@ -54,26 +56,30 @@ export class AuditController {
     return this.auditService.getAdminQuestions(trackId);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions')
   @HttpCode(HttpStatus.CREATED)
   createQuestion(@Body() dto: CreateQuestionDto) {
     return this.auditService.createQuestion(dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('questions/reorder')
   reorderQuestions(@Body() dto: ReorderQuestionsDto) {
     return this.auditService.reorderQuestions(dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('questions/:id')
   updateQuestion(@Param('id') id: string, @Body() dto: UpdateQuestionDto) {
     return this.auditService.updateQuestion(id, dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Delete('questions/:id')
   deleteQuestion(@Param('id') id: string) {
     return this.auditService.deleteQuestion(id);
@@ -81,14 +87,16 @@ export class AuditController {
 
   // ─── Admin: Options ───────────────────────────────────────────────────────
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions/:questionId/options')
   @HttpCode(HttpStatus.CREATED)
   createOption(@Param('questionId') questionId: string, @Body() dto: CreateOptionDto) {
     return this.auditService.createOption(questionId, dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('questions/:questionId/options/:optionId')
   updateOption(
     @Param('questionId') questionId: string,
@@ -98,7 +106,8 @@ export class AuditController {
     return this.auditService.updateOption(questionId, optionId, dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Delete('questions/:questionId/options/:optionId')
   deleteOption(
     @Param('questionId') questionId: string,
@@ -121,20 +130,23 @@ export class AuditController {
     return this.auditService.getThresholds(trackId);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('thresholds')
   @HttpCode(HttpStatus.CREATED)
   createThreshold(@Body() dto: CreateThresholdDto) {
     return this.auditService.createThreshold(dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('thresholds/:id')
   updateThreshold(@Param('id') id: string, @Body() dto: UpdateThresholdDto) {
     return this.auditService.updateThreshold(id, dto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Delete('thresholds/:id')
   deleteThreshold(@Param('id') id: string) {
     return this.auditService.deleteThreshold(id);
@@ -151,7 +163,8 @@ export class AuditController {
     return this.auditService.getSubmissions(search, status);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('submissions/export')
   async exportSubmissions(@Res() res: Response) {
     const csv = await this.auditService.exportSubmissionsCsv();

@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { PositionGuard } from 'src/auth/guards/position.guard';
+import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { Public } from 'src/decorators/public.decorator';
 
@@ -38,6 +40,8 @@ export class AdminController {
   }
 
   @Patch('subscribers/:companyId/status')
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   updateStatus(
     @Param('companyId') companyId: string,
     @Body('status') status: 'ACTIVE' | 'PAST_DUE' | 'CANCELLED',
@@ -48,6 +52,8 @@ export class AdminController {
   @Post('create')
   @Public()
   @HttpCode(HttpStatus.CREATED)
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN')
   async createAdmin(@Body() createAdminDto: CreateAdminDto) {
     return this.adminService.createAdmin(createAdminDto);
   }
@@ -68,6 +74,8 @@ export class AdminController {
 
   @Post('subscribers/:companyId/managers')
   @HttpCode(HttpStatus.CREATED)
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN')
   assignManager(
     @Param('companyId') companyId: string,
     @Body('adminId') adminId: string,
@@ -77,6 +85,8 @@ export class AdminController {
   }
 
   @Delete('subscribers/:companyId/managers/:adminId')
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN')
   removeManager(
     @Param('companyId') companyId: string,
     @Param('adminId') adminId: string,

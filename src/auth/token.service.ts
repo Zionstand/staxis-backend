@@ -7,6 +7,7 @@ export interface TokenPayload {
   sub: string;
   email: string;
   role: string;
+  adminPosition?: string; // SUPER_ADMIN | ADMIN | MODERATOR — only set for ADMIN role users
 }
 
 export interface TokenResponse {
@@ -31,10 +32,21 @@ export class TokenService {
     email: string;
     role: string;
   }): Promise<TokenResponse> {
+    // Look up admin position if this is an admin user
+    let adminPosition: string | undefined;
+    if (user.role === 'ADMIN') {
+      const adminRecord = await this.prisma.admin.findFirst({
+        where: { userId: user.id },
+        select: { position: true },
+      });
+      adminPosition = adminRecord?.position ?? undefined;
+    }
+
     const payload: TokenPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
+      ...(adminPosition ? { adminPosition } : {}),
     };
 
     const [accessToken, refreshToken] = await Promise.all([

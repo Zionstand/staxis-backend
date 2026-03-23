@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import { BroadcastService } from './broadcast.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { PositionGuard } from 'src/auth/guards/position.guard';
+import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { CreateBroadcastDto } from './dto/create-broadcast.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -45,6 +47,8 @@ export class BroadcastController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   sendBroadcast(@Body() dto: CreateBroadcastDto, @Req() req: any) {
     return this.broadcastService.sendBroadcast(dto, req.user?.id);
   }
@@ -61,6 +65,8 @@ export class BroadcastController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   deleteBroadcast(@Param('id') id: string) {
     return this.broadcastService.deleteBroadcast(id);
   }
