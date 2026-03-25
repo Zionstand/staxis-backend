@@ -17,7 +17,6 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
 import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { CreateAdminDto } from './dto/create-admin.dto';
-import { Public } from 'src/decorators/public.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('admin')
@@ -50,7 +49,6 @@ export class AdminController {
   }
 
   @Post('create')
-  @Public()
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(PositionGuard)
   @RequirePosition('SUPER_ADMIN')

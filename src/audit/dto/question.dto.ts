@@ -102,3 +102,10 @@ export class ReorderQuestionsDto {
   @Type(() => ReorderItemDto)
   items: ReorderItemDto[];
 }
+
+export class BulkImportQuestionsDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateQuestionDto)
+  questions: CreateQuestionDto[];
+}

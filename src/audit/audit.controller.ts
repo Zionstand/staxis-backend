@@ -21,6 +21,7 @@ import {
   CreateOptionDto,
   UpdateOptionDto,
   ReorderQuestionsDto,
+  BulkImportQuestionsDto,
 } from './dto/question.dto';
 import { CreateThresholdDto, UpdateThresholdDto } from './dto/threshold.dto';
 import { Public } from 'src/decorators/public.decorator';
@@ -62,6 +63,22 @@ export class AuditController {
   @HttpCode(HttpStatus.CREATED)
   createQuestion(@Body() dto: CreateQuestionDto) {
     return this.auditService.createQuestion(dto);
+  }
+
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
+  @Post('questions/bulk')
+  @HttpCode(HttpStatus.CREATED)
+  bulkImportQuestions(@Body() dto: BulkImportQuestionsDto) {
+    return this.auditService.bulkImportQuestions(dto);
+  }
+
+  @UseGuards(JwtAuthGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
+  @Post('questions/:id/duplicate')
+  @HttpCode(HttpStatus.CREATED)
+  duplicateQuestion(@Param('id') id: string) {
+    return this.auditService.duplicateQuestion(id);
   }
 
   @UseGuards(JwtAuthGuard, PositionGuard)

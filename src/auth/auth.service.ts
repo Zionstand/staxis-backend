@@ -222,12 +222,14 @@ export class AuthService {
         updatedAt: true,
         role: true,
         onboardingCompleted: true,
+        admin: { select: { position: true } },
       },
     });
 
     if (!user) throw new ConflictException('Oops! User not found');
 
-    return user;
+    const { admin, ...rest } = user;
+    return { ...rest, adminPosition: admin?.position ?? null };
   }
 
   async verifyCode(otp: string, email: string) {

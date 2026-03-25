@@ -12,6 +12,7 @@ import {
   CreateOptionDto,
   UpdateOptionDto,
   ReorderQuestionsDto,
+  BulkImportQuestionsDto,
 } from './dto/question.dto';
 import { CreateThresholdDto, UpdateThresholdDto } from './dto/threshold.dto';
 import { FollowUpStatus } from 'generated/prisma/enums';
@@ -432,6 +433,59 @@ export class AuditService {
     await this.findQuestionOrThrow(id);
     await this.prisma.auditQuestion.delete({ where: { id } });
     return { message: 'Question deleted' };
+  }
+
+  async bulkImportQuestions(dto: BulkImportQuestionsDto) {
+    const created = await Promise.all(
+      dto.questions.map((q, i) =>
+        this.prisma.auditQuestion.create({
+          data: {
+            text: q.text,
+            trackId: q.trackId,
+            riskLevel: q.riskLevel ?? 'MEDIUM',
+            order: q.order ?? i,
+            isActive: q.isActive ?? true,
+            options: q.options
+              ? {
+                  create: q.options.map((o, j) => ({
+                    text: o.text,
+                    score: o.score,
+                    order: o.order ?? j,
+                  })),
+                }
+              : undefined,
+          },
+          include: { options: { orderBy: { order: 'asc' } }, track: true },
+        }),
+      ),
+    );
+    return { imported: created.length, questions: created };
+  }
+
+  async duplicateQuestion(id: string) {
+    const original = await this.prisma.auditQuestion.findUnique({
+      where: { id },
+      include: { options: { orderBy: { order: 'asc' } } },
+    });
+    if (!original) throw new NotFoundException('Question not found');
+
+    return this.prisma.auditQuestion.create({
+      data: {
+        text: `Copy of ${original.text}`,
+        trackId: original.trackId,
+        riskLevel: original.riskLevel,
+        order: original.order + 1,
+        isActive: false,
+        options: {
+          create: original.options.map((o) => ({
+            text: o.text,
+            score: o.score,
+            order: o.order,
+          })),
+        },
+      },
+      include: { options: { orderBy: { order: 'asc' } }, track: true },
+    });
   }
 
   async reorderQuestions(dto: ReorderQuestionsDto) {
