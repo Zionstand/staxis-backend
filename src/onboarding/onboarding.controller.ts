@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Request,
   UseGuards,
@@ -34,5 +35,11 @@ export class OnboardingController {
   @HttpCode(HttpStatus.OK)
   async selectPlans(@Request() req, @Body() dto: SelectPlansDto) {
     return this.onboardingService.selectPlans(req.user.id, dto);
+  }
+
+  @Patch('complete')
+  @HttpCode(HttpStatus.OK)
+  async completeOnboarding(@Request() req) {
+    return this.onboardingService.completeOnboarding(req.user.id);
   }
 }

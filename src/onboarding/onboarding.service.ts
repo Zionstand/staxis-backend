@@ -186,8 +186,35 @@ export class OnboardingService {
       },
     });
 
+    // Completing the plan step finishes onboarding — payment is optional
+    const updatedUser = await this.prisma.user.update({
+      where: { id: userId },
+      data: { onboardingCompleted: true },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        otherName: true,
+        username: true,
+        phoneNumber: true,
+        image: true,
+        dob: true,
+        createdAt: true,
+        city: true,
+        address: true,
+        state: true,
+        country: true,
+        gender: true,
+        role: true,
+        adminPosition: true,
+        onboardingCompleted: true,
+      },
+    });
+
     return {
       message: 'Plan selection saved. Proceed to payment.',
+      user: updatedUser,
       selectedPlans: dto.selectedPlans,
       subtotal,
       periodSubtotal,
@@ -195,5 +222,38 @@ export class OnboardingService {
       finalAmount,
       billingCycle: cycle,
     };
+  }
+
+  // ── Complete onboarding without payment ───────────────────────────────────
+  async completeOnboarding(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: userId },
+      data: { onboardingCompleted: true },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        otherName: true,
+        username: true,
+        phoneNumber: true,
+        image: true,
+        dob: true,
+        createdAt: true,
+        city: true,
+        address: true,
+        state: true,
+        country: true,
+        gender: true,
+        role: true,
+        adminPosition: true,
+        onboardingCompleted: true,
+      },
+    });
+
+    return { user: updatedUser, message: 'Onboarding completed.' };
   }
 }

@@ -119,10 +119,30 @@ export class PaymentService {
       },
     });
 
-    // 6. Mark onboarding complete
-    await this.prisma.user.update({
+    // 6. Mark onboarding complete and fetch updated user for response
+    const updatedUser = await this.prisma.user.update({
       where: { id: userId },
       data: { onboardingCompleted: true },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        otherName: true,
+        username: true,
+        phoneNumber: true,
+        image: true,
+        dob: true,
+        createdAt: true,
+        city: true,
+        address: true,
+        state: true,
+        country: true,
+        gender: true,
+        role: true,
+        adminPosition: true,
+        onboardingCompleted: true,
+      },
     });
 
     // 7. Generate invoice record + PDF, then send emails (non-blocking)
@@ -202,6 +222,6 @@ export class PaymentService {
       }),
     });
 
-    return { message: 'Payment verified and subscription activated' };
+    return { message: 'Payment verified and subscription activated', user: updatedUser };
   }
 }
