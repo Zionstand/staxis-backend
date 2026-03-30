@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   Param,
   Patch,
   Post,
@@ -37,6 +38,69 @@ export class AdminPlansController {
   @Delete('tracks/:id')
   deleteTrack(@Param('id') id: string) {
     return this.plans.deleteTrack(id);
+  }
+
+  // ── Bundles ────────────────────────────────────────────────────────────────
+  @Get('bundles')
+  getAllBundlesAdmin() {
+    return this.plans.getAllBundlesAdmin();
+  }
+
+  @Post('bundles')
+  createBundle(@Body() dto: any) {
+    return this.plans.createBundle(dto);
+  }
+
+  @Patch('bundles/reorder')
+  reorderBundles(@Body() body: { items: { id: string; order: number }[] }) {
+    return this.plans.reorderBundles(body.items);
+  }
+
+  @Patch('bundles/:id')
+  updateBundle(@Param('id') id: string, @Body() dto: any) {
+    return this.plans.updateBundle(id, dto);
+  }
+
+  @Delete('bundles/:id')
+  deleteBundle(@Param('id') id: string) {
+    return this.plans.deleteBundle(id);
+  }
+
+  // ── Features ───────────────────────────────────────────────────────────────
+  @Post('tracks/:trackId/features')
+  createFeature(
+    @Param('trackId') trackId: string,
+    @Body() dto: { name: string; order?: number },
+  ) {
+    return this.plans.createFeature(trackId, dto);
+  }
+
+  // Must come before features/:featureId to avoid param collision
+  @Patch('features/reorder')
+  reorderFeatures(@Body() body: { items: { id: string; order: number }[] }) {
+    return this.plans.reorderFeatures(body.items);
+  }
+
+  @Patch('features/:featureId')
+  updateFeature(
+    @Param('featureId') featureId: string,
+    @Body() dto: { name?: string; order?: number },
+  ) {
+    return this.plans.updateFeature(featureId, dto);
+  }
+
+  @Delete('features/:featureId')
+  deleteFeature(@Param('featureId') featureId: string) {
+    return this.plans.deleteFeature(featureId);
+  }
+
+  @Patch('features/:featureId/values/:planId')
+  upsertFeatureValue(
+    @Param('featureId') featureId: string,
+    @Param('planId') planId: string,
+    @Body() dto: { included?: boolean; value?: string | null },
+  ) {
+    return this.plans.upsertFeatureValue(featureId, planId, dto);
   }
 
   // ── Plans ──────────────────────────────────────────────────────────────────

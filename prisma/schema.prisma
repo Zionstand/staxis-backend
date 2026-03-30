@@ -211,10 +211,11 @@ model Track {
   title     String
   subtitle  String   @db.Text
   order     Int      @default(0)
-  plans              Plan[]
-  auditQuestions     AuditQuestion[]
+  plans                Plan[]
+  features             TrackFeature[]
+  auditQuestions       AuditQuestion[]
   auditRecommendations AuditRecommendation[]
-  auditThresholds    AuditTrackThreshold[]
+  auditThresholds      AuditTrackThreshold[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -234,10 +235,60 @@ model Plan {
   order             Int      @default(0)
   trackId              String
   track                Track                 @relation(fields: [trackId], references: [id])
+  featureValues        TrackFeatureValue[]
+  bundlesAsPlan1       Bundle[]              @relation("BundlePlan1")
+  bundlesAsPlan2       Bundle[]              @relation("BundlePlan2")
   auditRecommendations AuditRecommendation[]
   auditThresholds      AuditTrackThreshold[]
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
+}
+
+// Admin-managed bundle pairings shown on pricing page
+model Bundle {
+  id          String  @id @default(uuid())
+  name        String  // e.g. "Essential Bundle"
+  description String? // e.g. "Small teams, single web presence"
+  groupLabel  String  // badge text e.g. "BUNDLE — INFRASTRUCTURE"
+  groupTitle  String  // section heading e.g. "Infrastructure Bundles"
+  groupDesc   String? @db.Text // section subtext
+  plan1Id     String
+  plan1       Plan    @relation("BundlePlan1", fields: [plan1Id], references: [id])
+  plan2Id     String
+  plan2       Plan    @relation("BundlePlan2", fields: [plan2Id], references: [id])
+  bundlePrice Float   // explicit monthly bundle price set by admin
+  highlight   Boolean @default(false)
+  order       Int     @default(0)
+  isActive    Boolean @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Comparison table feature rows (one per track)
+model TrackFeature {
+  id        String              @id @default(uuid())
+  trackId   String
+  track     Track               @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  name      String
+  order     Int                 @default(0)
+  values    TrackFeatureValue[]
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+}
+
+// Per-plan cell value for a feature row
+model TrackFeatureValue {
+  id        String       @id @default(uuid())
+  featureId String
+  feature   TrackFeature @relation(fields: [featureId], references: [id], onDelete: Cascade)
+  planId    String
+  plan      Plan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  included  Boolean      @default(false)
+  value     String?      // text override — if set, shown instead of check/cross
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([featureId, planId])
 }
 
 // 6. SEO Page Settings (admin-managed meta tags)

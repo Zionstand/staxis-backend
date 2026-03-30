@@ -128,7 +128,6 @@ export class PaymentService {
         email: true,
         firstName: true,
         lastName: true,
-        otherName: true,
         username: true,
         phoneNumber: true,
         image: true,
@@ -140,7 +139,6 @@ export class PaymentService {
         country: true,
         gender: true,
         role: true,
-        adminPosition: true,
         onboardingCompleted: true,
       },
     });

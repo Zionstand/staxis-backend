@@ -195,7 +195,6 @@ export class OnboardingService {
         email: true,
         firstName: true,
         lastName: true,
-        otherName: true,
         username: true,
         phoneNumber: true,
         image: true,
@@ -207,7 +206,6 @@ export class OnboardingService {
         country: true,
         gender: true,
         role: true,
-        adminPosition: true,
         onboardingCompleted: true,
       },
     });
@@ -237,7 +235,6 @@ export class OnboardingService {
         email: true,
         firstName: true,
         lastName: true,
-        otherName: true,
         username: true,
         phoneNumber: true,
         image: true,
@@ -249,7 +246,6 @@ export class OnboardingService {
         country: true,
         gender: true,
         role: true,
-        adminPosition: true,
         onboardingCompleted: true,
       },
     });
