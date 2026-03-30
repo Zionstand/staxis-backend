@@ -35,5 +35,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
 
   async onModuleInit() {
     await this.$connect();
+    // Warm up the Neon compute endpoint on startup to avoid cold-start errors
+    // on the first user request.
+    await this.$queryRaw`SELECT 1`.catch(() => {});
   }
 }

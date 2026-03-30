@@ -136,6 +136,7 @@ export class UserService {
             bundleDiscount: company.bundleDiscount,
             status: company.status,
             nextBilling: company.nextBilling,
+            trialEndsAt: company.trialEndsAt,
             paymentVerified: company.paymentVerified,
             subscriptionType: company.subscriptionType,
           }

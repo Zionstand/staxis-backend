@@ -37,6 +37,12 @@ export class OnboardingController {
     return this.onboardingService.selectPlans(req.user.id, dto);
   }
 
+  @Post('trial')
+  @HttpCode(HttpStatus.OK)
+  async startTrial(@Request() req, @Body() dto: SelectPlansDto) {
+    return this.onboardingService.startTrial(req.user.id, dto);
+  }
+
   @Patch('complete')
   @HttpCode(HttpStatus.OK)
   async completeOnboarding(@Request() req) {

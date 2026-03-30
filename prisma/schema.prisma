@@ -109,6 +109,8 @@ model Company {
   nextBilling           DateTime?
   paymentVerified       Boolean   @default(false)
   subscriptionType      String    @default("one_time") // "subscription" | "one_time"
+  trialEndsAt           DateTime?
+  isTrialUsed           Boolean   @default(false)
   paystackCustomerCode  String?
   paystackSubCode       String?   // Paystack subscription code (recurring plans)
 
@@ -131,6 +133,7 @@ enum PlanType {
 
 enum SubStatus {
   ACTIVE
+  TRIAL
   PAST_DUE
   CANCELLED
 }
