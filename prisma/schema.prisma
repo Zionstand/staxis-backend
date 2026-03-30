@@ -42,6 +42,7 @@ model User {
   state       String?
   country     String?
 
+  googleId            String?  @unique
   image               String?
   isDeleted           Boolean @default(false)
   onboardingCompleted Boolean @default(false)

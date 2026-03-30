@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   HttpCode,
@@ -25,6 +26,8 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(@Request() req, @Res() res: Response) {
+    await this.authService.verifyTurnstile(req.body?.turnstileToken);
+
     const { access_token, refresh_token, user } =
       await this.authService.login(req.user);
 
@@ -54,6 +57,8 @@ export class AuthController {
     @Body() registerUser: RegisterUserDto,
     @Res() res: Response,
   ) {
+    await this.authService.verifyTurnstile(registerUser.turnstileToken);
+
     const { access_token, refresh_token, user } =
       await this.authService.register(registerUser);
 
@@ -91,6 +96,7 @@ export class AuthController {
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
   async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
+    await this.authService.verifyTurnstile(forgotPasswordDto.turnstileToken);
     return this.authService.sendPasswordResetOTP(forgotPasswordDto.email);
   }
 
@@ -152,5 +158,21 @@ export class AuthController {
       newPassword: newPasswordDto.newPassword,
       confirmPassword: newPasswordDto.confirmPassword,
     });
+  }
+
+  @Post('google/exchange')
+  @HttpCode(HttpStatus.OK)
+  async googleExchange(@Body() body: { code: string; redirectUri: string }) {
+    if (!body.code || !body.redirectUri) {
+      throw new BadRequestException('code and redirectUri are required');
+    }
+
+    const { access_token, refresh_token, user } =
+      await this.authService.googleExchange(body.code, body.redirectUri);
+
+    // Return tokens in the body — the Next.js callback route sets the cookies
+    // directly on the browser response using response.cookies.set(), which is
+    // more reliable than forwarding Set-Cookie headers across a server fetch.
+    return { user, access_token, refresh_token };
   }
 }

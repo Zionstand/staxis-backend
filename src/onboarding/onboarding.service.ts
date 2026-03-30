@@ -45,12 +45,18 @@ export class OnboardingService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
 
+    // Only include email in the update when it actually differs from the stored
+    // value — avoids a unique-constraint violation on the Neon driver when the
+    // same email is re-sent (e.g. Google-registered users going through onboarding).
+    const emailUpdate =
+      dto.email && dto.email !== user.email ? { email: dto.email } : {};
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         firstName: dto.firstName,
         lastName: dto.lastName,
-        email: dto.email,
+        ...emailUpdate,
         address: dto.address,
         city: dto.city,
         state: dto.state,

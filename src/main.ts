@@ -1,4 +1,8 @@
-import 'dotenv/config';
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+// Resolve .env relative to this file so the server works regardless of CWD
+// (e.g. started from the repo root vs the backend/ directory)
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 import cookieParser from 'cookie-parser';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

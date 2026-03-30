@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsEmail,
   IsNotEmpty,
+  IsOptional,
   IsString,
   MaxLength,
   MinLength,
@@ -37,4 +38,8 @@ export class RegisterUserDto {
 
   @IsBoolean()
   acceptTerms: boolean;
+
+  @IsOptional()
+  @IsString()
+  turnstileToken?: string;
 }

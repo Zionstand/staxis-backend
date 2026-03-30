@@ -4,18 +4,6 @@ import { PrismaClient } from 'generated/prisma/client';
 function buildAdapter() {
   const url = process.env.DATABASE_URL ?? '';
 
-  if (url.includes('neon.tech')) {
-    // Neon cloud — use WebSocket adapter to avoid idle connection drops
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const ws = require('ws');
-    const { neonConfig, Pool } = require('@neondatabase/serverless');
-    const { PrismaNeon } = require('@prisma/adapter-neon');
-    neonConfig.webSocketConstructor = ws;
-    const pool = new Pool({ connectionString: url });
-    return new PrismaNeon(pool);
-  }
-
-  // Standard PostgreSQL (local Docker, RDS, etc.) — use pg Pool
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pool } = require('pg');
   // eslint-disable-next-line @typescript-eslint/no-require-imports

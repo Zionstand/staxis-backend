@@ -9,6 +9,7 @@ import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
 import { plainToClass } from 'class-transformer';
 import slugify from 'slugify';
+import { OAuth2Client } from 'google-auth-library';
 import { UserResponseDto } from './dto/user-response.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { notDeleted } from 'src/utils/prismaFilters';
@@ -399,5 +400,123 @@ export class AuthService {
   // Expose session duration in ms so the controller can set consistent cookie maxAge
   getSessionMs(): number {
     return SESSION_MS;
+  }
+
+  // ── Cloudflare Turnstile ──────────────────────────────────────────────────
+  // Verifies a Turnstile challenge token with Cloudflare's siteverify API.
+  // Throws UnauthorizedException if the token is missing, invalid, or expired.
+  async verifyTurnstile(token: string | undefined) {
+    if (!token) throw new UnauthorizedException('CAPTCHA token is required');
+
+    const res = await fetch(
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret: process.env.TURNSTILE_SECRET_KEY,
+          response: token,
+        }),
+      },
+    );
+
+    const data = (await res.json()) as { success: boolean };
+    if (!data.success) {
+      throw new UnauthorizedException('CAPTCHA verification failed');
+    }
+  }
+
+  // ── Google OAuth ──────────────────────────────────────────────────────────
+  // Exchanges an authorization code for a Google user profile, then upserts
+  // the user: link by email if an account already exists, otherwise create new.
+  async googleExchange(code: string, redirectUri: string) {
+    const oauthClient = new OAuth2Client(
+      process.env.GOOGLE_CLIENT_ID,
+      process.env.GOOGLE_CLIENT_SECRET,
+      redirectUri,
+    );
+
+    const { tokens } = await oauthClient.getToken(code);
+    oauthClient.setCredentials(tokens);
+
+    const ticket = await oauthClient.verifyIdToken({
+      idToken: tokens.id_token!,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email) {
+      throw new UnauthorizedException('Google did not return a valid profile');
+    }
+
+    const { sub: googleId, email, given_name, family_name, picture } = payload;
+
+    // Find existing user by googleId or email (account linking)
+    let user = await this.prisma.user.findFirst({
+      where: {
+        OR: [{ googleId }, { email }],
+        ...notDeleted(),
+      },
+    });
+
+    if (user) {
+      // Link the Google account if this was a password-only user
+      if (!user.googleId) {
+        user = await this.prisma.user.update({
+          where: { id: user.id },
+          data: { googleId, provider: 'google', image: user.image ?? picture },
+        });
+      }
+    } else {
+      // New user — generate a unique username and create the account
+      const firstName = given_name ?? email.split('@')[0];
+      const lastName = family_name ?? '';
+      let baseUsername = slugify(`${firstName} ${lastName}`.trim(), {
+        lower: true,
+        strict: true,
+      });
+      if (!baseUsername) baseUsername = email.split('@')[0];
+      let username = baseUsername;
+      let counter = 1;
+      while (await this.prisma.user.findUnique({ where: { username } })) {
+        username = `${baseUsername}-${counter}`;
+        counter++;
+      }
+
+      user = await this.prisma.user.create({
+        data: {
+          firstName,
+          lastName,
+          email,
+          googleId,
+          provider: 'google',
+          image: picture,
+          username,
+          role: 'CLIENT',
+          emailVerified: true,
+        },
+      });
+
+      // Welcome email for new Google-registered users
+      await this.mail.sendMail({
+        toEmail: user.email,
+        toName: user.firstName,
+        subject: `Welcome to Care+, ${user.firstName}!`,
+        html: WelcomeEmail({ firstName: user.firstName }),
+      });
+
+      await this.mail.sendAdminMail({
+        subject: `New Care+ Registration — ${user.firstName} ${user.lastName}`,
+        html: AdminNewSubscriberEmail({
+          userFirstName: user.firstName,
+          userLastName: user.lastName,
+          userEmail: user.email,
+          registeredAt: new Date(),
+        }),
+      });
+    }
+
+    const { password: _pw, refreshToken: _rt, ...safeUser } = user as any;
+    return this.login(safeUser);
   }
 }
