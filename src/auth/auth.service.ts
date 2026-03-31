@@ -501,12 +501,12 @@ export class AuthService {
       await this.mail.sendMail({
         toEmail: user.email,
         toName: user.firstName,
-        subject: `Welcome to Care+, ${user.firstName}!`,
+        subject: `Welcome to Staxis, ${user.firstName}!`,
         html: WelcomeEmail({ firstName: user.firstName }),
       });
 
       await this.mail.sendAdminMail({
-        subject: `New Care+ Registration — ${user.firstName} ${user.lastName}`,
+        subject: `New Staxis Registration — ${user.firstName} ${user.lastName}`,
         html: AdminNewSubscriberEmail({
           userFirstName: user.firstName,
           userLastName: user.lastName,

@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Care+ — Docker deployment Makefile
+# Staxis — Docker deployment Makefile
 #
 # Usage on your production server:
 #   make deploy        — first-time or full redeploy
@@ -28,7 +28,7 @@ BACKUP_DIR    = ./backups
 # ── Default target ────────────────────────────────────────────────────────────
 help:
 	@echo ""
-	@echo "  Care+ Docker commands"
+	@echo "  Staxis+ Docker commands"
 	@echo ""
 	@echo "  make deploy       First-time deploy (build + start)"
 	@echo "  make up           Start all services"

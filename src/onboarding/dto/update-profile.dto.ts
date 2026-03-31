@@ -32,13 +32,13 @@ export class UpdateProfileDto {
   @IsString()
   image?: string;
 
-  @IsOptional()
-  @IsString()
-  dob?: string;
+  // @IsOptional()
+  // @IsString()
+  // dob?: string;
 
-  @IsOptional()
-  @IsString()
-  gender?: string;
+  // @IsOptional()
+  // @IsString()
+  // gender?: string;
 
   @IsOptional()
   @IsString()
