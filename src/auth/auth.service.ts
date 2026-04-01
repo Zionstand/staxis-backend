@@ -208,6 +208,65 @@ export class AuthService {
     return this.login(result);
   }
 
+  async registerAdmin(registerUserDto: RegisterUserDto) {
+    if (registerUserDto.password !== registerUserDto.confirmPassword)
+      throw new ConflictException('Password do not match');
+
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email: registerUserDto.email },
+    });
+
+    if (existingUser) throw new ConflictException('User already exists');
+
+    const hashedPassword = await bcrypt.hash(registerUserDto.password, 10);
+
+    let baseUsername = slugify(
+      `${registerUserDto.firstName} ${registerUserDto.lastName}`,
+    );
+    let username = baseUsername;
+    let counter = 1;
+
+    while (await this.prisma.user.findUnique({ where: { username } })) {
+      username = `${baseUsername}-${counter}`;
+      counter++;
+    }
+
+    const user = await this.prisma.user.create({
+      data: {
+        firstName: registerUserDto.firstName,
+        lastName: registerUserDto.lastName,
+        email: registerUserDto.email,
+        phoneNumber: registerUserDto.phoneNumber,
+        password: hashedPassword,
+        username,
+        // role: 'CLIENT',
+        role: 'SUPER_ADMIN',
+      },
+    });
+
+    // Welcome email → new user
+    // await this.mail.sendMail({
+    //   toEmail: user.email,
+    //   toName: user.firstName,
+    //   subject: `Welcome to Staxis, ${user.firstName}!`,
+    //   html: WelcomeEmail({ firstName: user.firstName }),
+    // });
+
+    // // Admin notification → new registration
+    // await this.mail.sendAdminMail({
+    //   subject: `New Staxis Registration — ${user.firstName} ${user.lastName}`,
+    //   html: AdminNewSubscriberEmail({
+    //     userFirstName: user.firstName,
+    //     userLastName: user.lastName,
+    //     userEmail: user.email,
+    //     registeredAt: new Date(),
+    //   }),
+    // });
+
+    const { password, refreshToken, ...result } = user;
+    return this.login(result);
+  }
+
   async findUserById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id, ...notDeleted() },

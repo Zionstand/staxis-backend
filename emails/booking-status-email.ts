@@ -140,7 +140,7 @@ export const BookingStatusEmail = ({
     <div class="wrapper">
       <div class="container">
         <div class="header">
-          <h1>Nuvylux</h1>
+          <h1>Staxis</h1>
         </div>
         <div class="content">
           <h2>Booking Update</h2>
@@ -167,10 +167,10 @@ export const BookingStatusEmail = ({
           }
 
           <p style="margin-top: 40px;">Best regards,</p>
-          <p><strong>The Nuvylux Team</strong></p>
+          <p><strong>The Staxis Team</strong></p>
         </div>
         <div class="footer">
-          <p>&copy; ${new Date().getFullYear()} Nuvylux Global | AURANOVA Group</p>
+          <p>&copy; ${new Date().getFullYear()} Staxis Global | AURANOVA Group</p>
           <p>Lagos &bull; Abuja &bull; Ibadan</p>
           <p>If you have any questions, please <a href="mailto:staxis@zionstand.com">contact support</a>.</p>
         </div>

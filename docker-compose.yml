@@ -87,6 +87,7 @@ services:
 volumes:
   postgres_data:
     name: careplus_postgres_data
+    external: true
 
 # ─── Networks ────────────────────────────────────────────────────────────────
 networks:
