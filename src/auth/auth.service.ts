@@ -240,7 +240,7 @@ export class AuthService {
         password: hashedPassword,
         username,
         // role: 'CLIENT',
-        role: 'SUPER_ADMIN',
+        role: 'ADMIN',
       },
     });
 
