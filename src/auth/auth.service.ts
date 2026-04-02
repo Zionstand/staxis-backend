@@ -18,6 +18,9 @@ import { WelcomeEmail } from 'emails/welcome-email';
 import { ForgotPasswordEmail } from 'emails/forgot-password-email';
 import { AdminNewSubscriberEmail } from 'emails/admin-new-subscriber-email';
 import { MailService } from 'src/mail/mail.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
+import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
 
 export interface TokenResponse {
   access_token: string;
@@ -44,6 +47,7 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private mail: MailService,
+    private eventEmitter: EventEmitter2,
   ) {}
 
   getAcronym(name?: string) {
@@ -193,6 +197,14 @@ export class AuthService {
       html: WelcomeEmail({ firstName: user.firstName }),
     });
 
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.ACCOUNT_CREATED,
+      title: 'Welcome to Staxis!',
+      message: `Hi ${user.firstName}, your account has been created successfully.`,
+      userId: user.id,
+      recipientType: RecipientType.USER,
+    });
+
     // Admin notification → new registration
     await this.mail.sendAdminMail({
       subject: `New Staxis Registration — ${user.firstName} ${user.lastName}`,
@@ -284,6 +296,16 @@ export class AuthService {
       data: { password: hashedPassword, resetOTP: null, resetOTPExpiry: null },
     });
 
+    // Fetch the user id first since you only have email here
+    const updatedUser = await this.prisma.user.findUnique({ where: { email } });
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.PASSWORD_RESET_COMPLETED,
+      title: 'Password Reset Successful',
+      message: 'Your password has been reset successfully.',
+      userId: updatedUser?.id,
+      recipientType: RecipientType.USER,
+    });
+
     return { message: 'Password reset successfully.' };
   }
 
@@ -301,6 +323,14 @@ export class AuthService {
     await this.prisma.user.update({
       where: { email },
       data: { resetOTP: hashedOTP, resetOTPExpiry: expiry },
+    });
+
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.PASSWORD_RESET_REQUESTED,
+      title: 'Password Reset Requested',
+      message: 'A password reset OTP was sent to your email.',
+      userId: user.id,
+      recipientType: RecipientType.USER,
     });
 
     await this.mail.sendMail({
@@ -495,6 +525,14 @@ export class AuthService {
           role: 'CLIENT',
           emailVerified: true,
         },
+      });
+
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+        type: NotificationType.ACCOUNT_CREATED,
+        title: 'Welcome to Staxis!',
+        message: `Hi ${user.firstName}, your account has been created via Google.`,
+        userId: user.id,
+        recipientType: RecipientType.USER,
       });
 
       // Welcome email for new Google-registered users

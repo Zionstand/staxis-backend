@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { SchedulerService } from './scheduler.service';
+import { NotificationModule } from 'src/notification/notification.module';
+import { PrismaModule } from 'src/prisma/prisma.module';
 
 @Module({
-  imports: [ScheduleModule.forRoot()],
+  imports: [ScheduleModule.forRoot(), PrismaModule, NotificationModule],
   providers: [SchedulerService],
 })
 export class SchedulerModule {}

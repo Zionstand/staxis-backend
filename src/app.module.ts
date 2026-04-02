@@ -17,6 +17,8 @@ import { AuditModule } from './audit/audit.module';
 import { TicketModule } from './ticket/ticket.module';
 import { InvoiceModule } from './invoice/invoice.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
+import { NotificationModule } from './notification/notification.module';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 
 @Module({
   imports: [
@@ -36,6 +38,8 @@ import { SchedulerModule } from './scheduler/scheduler.module';
     TicketModule,
     InvoiceModule,
     SchedulerModule,
+    NotificationModule,
+    EventEmitterModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [AppService],
