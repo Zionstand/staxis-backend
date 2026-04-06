@@ -19,16 +19,13 @@ export class AdminService {
   ) {}
 
   async createAdmin(createAdminDto: CreateAdminDto) {
-    // Check if email already exists
     const existing = await this.prisma.user.findUnique({
       where: { email: createAdminDto.email },
     });
     if (existing) throw new ConflictException('Email already in use');
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(createAdminDto.password, 10);
 
-    // Generate unique username
     let baseUsername = slugify(
       `${createAdminDto.firstName} ${createAdminDto.lastName}`,
       { lower: true },
@@ -40,7 +37,6 @@ export class AdminService {
       counter++;
     }
 
-    // Create user + admin record in a transaction
     const user = await this.prisma.$transaction(async (tx) => {
       const newUser = await tx.user.create({
         data: {
@@ -92,7 +88,6 @@ export class AdminService {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Resolve plan IDs → names
     const allPlanIds = [...new Set(companies.flatMap((c) => c.selectedPlans))];
     const planMap: Record<string, string> = {};
     if (allPlanIds.length > 0) {
@@ -112,26 +107,428 @@ export class AdminService {
   }
 
   async getStats() {
-    const [revenueAgg, activeSubscribers, openTickets, recentTransactions] =
-      await Promise.all([
-        this.prisma.transaction.aggregate({ _sum: { amount: true } }),
-        this.prisma.company.count({
-          where: { status: 'ACTIVE', paymentVerified: true },
-        }),
-        this.prisma.ticket.count({ where: { status: 'OPEN' } }),
-        this.prisma.transaction.findMany({
-          orderBy: { date: 'desc' },
-          take: 5,
-          include: { company: { select: { name: true } } },
-        }),
-      ]);
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const twoDaysAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+    const startOfWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const startOfToday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    );
+    const twelveMonthsAgo = new Date(
+      now.getFullYear(),
+      now.getMonth() - 11,
+      1,
+    );
+
+    const [
+      revenueAgg,
+      openTickets,
+      urgentOpenTickets,
+      recentTransactions,
+      allTransactionsSince12Months,
+      allCompanies,
+      ticketsByPriority,
+      ticketsByCategory,
+      resolvedTickets,
+      overdueTickets,
+      auditToday,
+      auditThisWeek,
+      auditByFollowUp,
+      recentAuditNew,
+      openTicketsByCompany,
+      managerRecords,
+      recentSignups,
+    ] = await Promise.all([
+      // All-time revenue
+      this.prisma.transaction.aggregate({ _sum: { amount: true } }),
+
+      // Open tickets count
+      this.prisma.ticket.count({ where: { status: 'OPEN' } }),
+
+      // Urgent open tickets
+      this.prisma.ticket.count({ where: { status: 'OPEN', priority: 'URGENT' } }),
+
+      // Recent transactions for activity feed
+      this.prisma.transaction.findMany({
+        orderBy: { date: 'desc' },
+        take: 8,
+        include: { company: { select: { name: true } } },
+      }),
+
+      // Transactions in last 12 months for monthly chart
+      this.prisma.transaction.findMany({
+        where: { date: { gte: twelveMonthsAgo } },
+        select: { amount: true, date: true },
+        orderBy: { date: 'asc' },
+      }),
+
+      // All companies (for plan adoption, status breakdown, trial conversion, MRR)
+      this.prisma.company.findMany({
+        select: {
+          selectedPlans: true,
+          status: true,
+          isTrialUsed: true,
+          paymentVerified: true,
+          createdAt: true,
+          amount: true,
+        },
+      }),
+
+      // Active+in-progress tickets by priority
+      this.prisma.ticket.groupBy({
+        by: ['priority'],
+        where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
+        _count: { id: true },
+      }),
+
+      // Active+in-progress tickets by category
+      this.prisma.ticket.groupBy({
+        by: ['category'],
+        where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
+        _count: { id: true },
+      }),
+
+      // Resolved tickets for avg resolution time
+      this.prisma.ticket.findMany({
+        where: {
+          status: { in: ['RESOLVED', 'CLOSED'] },
+          resolvedAt: { not: null },
+        },
+        select: { createdAt: true, resolvedAt: true },
+        take: 100,
+        orderBy: { resolvedAt: 'desc' },
+      }),
+
+      // Overdue: OPEN/IN_PROGRESS older than 48h
+      this.prisma.ticket.findMany({
+        where: {
+          status: { in: ['OPEN', 'IN_PROGRESS'] },
+          createdAt: { lte: twoDaysAgo },
+        },
+        select: {
+          id: true,
+          subject: true,
+          priority: true,
+          company: { select: { name: true } },
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 5,
+      }),
+
+      // Audit leads today
+      this.prisma.auditSubmission.count({
+        where: { createdAt: { gte: startOfToday } },
+      }),
+
+      // Audit leads this week
+      this.prisma.auditSubmission.count({
+        where: { createdAt: { gte: startOfWeek } },
+      }),
+
+      // Audit follow-up funnel
+      this.prisma.auditSubmission.groupBy({
+        by: ['followUpStatus'],
+        _count: { id: true },
+      }),
+
+      // Recent NEW audit leads (not followed up)
+      this.prisma.auditSubmission.findMany({
+        where: { followUpStatus: 'NEW' },
+        select: {
+          id: true,
+          name: true,
+          company: true,
+          email: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      }),
+
+      // Open+in-progress tickets grouped by company (for manager workload)
+      this.prisma.ticket.groupBy({
+        by: ['companyId'],
+        where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
+        _count: { id: true },
+      }),
+
+      // IT manager assignments
+      this.prisma.companyManager.findMany({
+        include: {
+          admin: {
+            include: {
+              user: {
+                select: { firstName: true, lastName: true, image: true },
+              },
+            },
+          },
+        },
+      }),
+
+      // Recent company signups for activity feed
+      this.prisma.company.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+        select: { id: true, name: true, createdAt: true },
+      }),
+    ]);
+
+    // ─── KPI computations ────────────────────────────────────────────────────
+
+    const activeSubscribers = allCompanies.filter(
+      (c) => c.status === 'ACTIVE' && c.paymentVerified,
+    ).length;
+    const trialSubscribers = allCompanies.filter(
+      (c) => c.status === 'TRIAL',
+    ).length;
+    const pastDueAccounts = allCompanies.filter(
+      (c) => c.status === 'PAST_DUE',
+    ).length;
+    const cancelledCount = allCompanies.filter(
+      (c) => c.status === 'CANCELLED',
+    ).length;
+    const newSubscribersThisMonth = allCompanies.filter(
+      (c) => new Date(c.createdAt) >= startOfMonth,
+    ).length;
+
+    const totalRevenue = revenueAgg._sum.amount ?? 0;
+
+    // MRR = sum of active paying companies' monthly amounts
+    const mrr = allCompanies
+      .filter((c) => c.status === 'ACTIVE' && c.paymentVerified)
+      .reduce((sum, c) => sum + (c.amount ?? 0), 0);
+    const arpu = activeSubscribers > 0 ? Math.round(mrr / activeSubscribers) : 0;
+
+    // ─── Status breakdown ────────────────────────────────────────────────────
+
+    const statusBreakdown = {
+      ACTIVE: activeSubscribers,
+      TRIAL: trialSubscribers,
+      PAST_DUE: pastDueAccounts,
+      CANCELLED: cancelledCount,
+      total: allCompanies.length,
+    };
+
+    // ─── Monthly revenue (last 12 months) ────────────────────────────────────
+
+    const monthlyRevenue = this.computeMonthlyRevenue(
+      allTransactionsSince12Months,
+      now,
+    );
+
+    // ─── Plan adoption ───────────────────────────────────────────────────────
+
+    const planCounts: Record<string, number> = {};
+    let bundleSubscribers = 0;
+    let soloSubscribers = 0;
+    for (const c of allCompanies) {
+      if (c.selectedPlans.length > 1) bundleSubscribers++;
+      else if (c.selectedPlans.length === 1) soloSubscribers++;
+      for (const planId of c.selectedPlans) {
+        planCounts[planId] = (planCounts[planId] ?? 0) + 1;
+      }
+    }
+
+    const planIds = Object.keys(planCounts);
+    const plans =
+      planIds.length > 0
+        ? await this.prisma.plan.findMany({
+            where: { id: { in: planIds } },
+            select: {
+              id: true,
+              name: true,
+              track: { select: { label: true, color: true } },
+            },
+          })
+        : [];
+    const planMap = Object.fromEntries(plans.map((p) => [p.id, p]));
+    const planAdoption = Object.entries(planCounts)
+      .map(([planId, count]) => ({
+        planId,
+        count,
+        name: planMap[planId]?.name ?? 'Unknown',
+        trackLabel: planMap[planId]?.track?.label ?? '',
+        trackColor: planMap[planId]?.track?.color ?? '#888',
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+
+    // ─── Trial conversion ────────────────────────────────────────────────────
+
+    const trialUsed = allCompanies.filter((c) => c.isTrialUsed);
+    const trialConverted = trialUsed.filter(
+      (c) => c.status === 'ACTIVE' && c.paymentVerified,
+    );
+    const trialConversion = {
+      totalTrials: trialUsed.length,
+      converted: trialConverted.length,
+      conversionRate:
+        trialUsed.length > 0
+          ? Math.round((trialConverted.length / trialUsed.length) * 100)
+          : 0,
+    };
+
+    // ─── Ticket intelligence ─────────────────────────────────────────────────
+
+    const avgResolutionHours =
+      resolvedTickets.length > 0
+        ? Math.round(
+            resolvedTickets.reduce((sum, t) => {
+              if (!t.resolvedAt) return sum;
+              const diff =
+                new Date(t.resolvedAt).getTime() -
+                new Date(t.createdAt).getTime();
+              return sum + diff / (1000 * 60 * 60);
+            }, 0) / resolvedTickets.length,
+          )
+        : 0;
+
+    // ─── IT Manager workload ─────────────────────────────────────────────────
+
+    const ticketByCompanyMap = Object.fromEntries(
+      openTicketsByCompany.map((t) => [t.companyId, t._count.id]),
+    );
+
+    const adminMap: Record<
+      string,
+      {
+        adminId: string;
+        firstName: string;
+        lastName: string;
+        image: string | null;
+        position: string;
+        companyIds: string[];
+      }
+    > = {};
+    for (const cm of managerRecords) {
+      if (!adminMap[cm.adminId]) {
+        adminMap[cm.adminId] = {
+          adminId: cm.adminId,
+          firstName: cm.admin.user.firstName,
+          lastName: cm.admin.user.lastName,
+          image: cm.admin.user.image,
+          position: cm.admin.position,
+          companyIds: [],
+        };
+      }
+      adminMap[cm.adminId].companyIds.push(cm.companyId);
+    }
+    const managerWorkload = Object.values(adminMap).map((a) => ({
+      adminId: a.adminId,
+      firstName: a.firstName,
+      lastName: a.lastName,
+      image: a.image,
+      position: a.position,
+      companyCount: a.companyIds.length,
+      openTickets: a.companyIds.reduce(
+        (sum, cid) => sum + (ticketByCompanyMap[cid] ?? 0),
+        0,
+      ),
+    }));
+
+    // ─── Unified activity feed ────────────────────────────────────────────────
+
+    const activityFeed = [
+      ...recentTransactions.slice(0, 5).map((tx) => ({
+        type: 'payment' as const,
+        label: `Payment received — ₦${tx.amount.toLocaleString()}`,
+        sub: tx.company.name,
+        date: tx.date as unknown as string,
+        color: 'emerald',
+      })),
+      ...recentSignups.slice(0, 5).map((c) => ({
+        type: 'signup' as const,
+        label: 'New subscriber joined',
+        sub: c.name,
+        date: c.createdAt as unknown as string,
+        color: 'blue',
+      })),
+    ]
+      .sort(
+        (a, b) =>
+          new Date(b.date).getTime() - new Date(a.date).getTime(),
+      )
+      .slice(0, 10);
 
     return {
-      totalRevenue: revenueAgg._sum.amount ?? 0,
+      // Core KPIs
+      totalRevenue,
+      mrr,
       activeSubscribers,
+      trialSubscribers,
+      pastDueAccounts,
+      cancelledCount,
+      newSubscribersThisMonth,
       openTickets,
+      urgentOpenTickets,
+      arpu,
+
+      // Charts
+      monthlyRevenue,
+      statusBreakdown,
+      planAdoption,
+      bundleVsSolo: { bundle: bundleSubscribers, solo: soloSubscribers },
+
+      // Trial conversion
+      trialConversion,
+
+      // Ticket intelligence
+      ticketsByPriority: ticketsByPriority.map((t) => ({
+        priority: t.priority,
+        count: t._count.id,
+      })),
+      ticketsByCategory: ticketsByCategory.map((t) => ({
+        category: t.category,
+        count: t._count.id,
+      })),
+      avgResolutionHours,
+      overdueTickets,
+
+      // Audit leads
+      auditToday,
+      auditThisWeek,
+      auditFunnel: auditByFollowUp.map((a) => ({
+        status: a.followUpStatus,
+        count: a._count.id,
+      })),
+      recentAuditNew,
+
+      // Activity
       recentTransactions,
+      activityFeed,
+
+      // Manager workload
+      managerWorkload,
     };
+  }
+
+  private computeMonthlyRevenue(
+    transactions: { amount: number; date: Date }[],
+    now: Date,
+  ): Array<{ month: string; revenue: number; label: string }> {
+    const months: Array<{ month: string; revenue: number; label: string }> = [];
+
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-US', {
+        month: 'short',
+        year: '2-digit',
+      });
+      months.push({ month: key, revenue: 0, label });
+    }
+
+    for (const tx of transactions) {
+      const d = new Date(tx.date);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = months.find((m) => m.month === key);
+      if (bucket) bucket.revenue += tx.amount;
+    }
+
+    return months;
   }
 
   async getSubscriberDetail(companyId: string) {
@@ -156,7 +553,6 @@ export class AdminService {
 
     if (!company) throw new NotFoundException('Subscriber not found');
 
-    // Resolve plan IDs → full plan objects
     let plans: any[] = [];
     if (company.selectedPlans.length > 0) {
       plans = await this.prisma.plan.findMany({
@@ -263,9 +659,7 @@ export class AdminService {
   // ─── IT Manager Assignment ─────────────────────────────────────────────────
 
   private async requireSuperAdmin(userId: string) {
-    const admin = await this.prisma.admin.findFirst({
-      where: { userId },
-    });
+    const admin = await this.prisma.admin.findFirst({ where: { userId } });
     if (!admin || admin.position !== AdminPosition.SUPER_ADMIN) {
       throw new ForbiddenException('Only Super Admins can manage IT Managers');
     }
@@ -337,13 +731,15 @@ export class AdminService {
     const existing = await this.prisma.companyManager.findUnique({
       where: { companyId_adminId: { companyId, adminId } },
     });
-    if (existing) throw new ConflictException('Already assigned as IT Manager for this company');
+    if (existing)
+      throw new ConflictException(
+        'Already assigned as IT Manager for this company',
+      );
 
     const assignment = await this.prisma.companyManager.create({
       data: { companyId, adminId, assignedById: assignedByUserId },
     });
 
-    // Notify the assigned admin
     this.mail
       .sendMail({
         toEmail: admin.user.email,
@@ -358,7 +754,6 @@ export class AdminService {
       })
       .catch(() => {});
 
-    // Notify the company's primary user
     if (company.users[0]) {
       this.mail
         .sendMail({
@@ -398,7 +793,6 @@ export class AdminService {
     return { message: 'IT Manager removed successfully' };
   }
 
-  // For the user-facing IT Manager page
   async getMyManagers(companyId: string) {
     return this.getCompanyManagers(companyId);
   }

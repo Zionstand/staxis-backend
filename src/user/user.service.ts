@@ -97,6 +97,26 @@ export class UserService {
             },
             tickets: {
               where: { status: { not: 'CLOSED' } },
+              select: { id: true },
+            },
+            managers: {
+              include: {
+                admin: {
+                  include: {
+                    user: {
+                      select: {
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                        phoneNumber: true,
+                        image: true,
+                      },
+                    },
+                  },
+                },
+              },
+              orderBy: { assignedAt: 'asc' },
+              take: 3,
             },
           },
         },
@@ -107,7 +127,28 @@ export class UserService {
 
     const company = user.company;
 
-    // Resolve plan IDs to full plan objects
+    // ─── Parallel supplementary queries ──────────────────────────────────────
+    let totalSpent = 0;
+    let resolvedTicketsCount = 0;
+
+    if (company) {
+      const [spentAgg, resolvedCount] = await Promise.all([
+        this.prisma.transaction.aggregate({
+          where: { companyId: company.id },
+          _sum: { amount: true },
+        }),
+        this.prisma.ticket.count({
+          where: {
+            companyId: company.id,
+            status: { in: ['RESOLVED', 'CLOSED'] },
+          },
+        }),
+      ]);
+      totalSpent = spentAgg._sum.amount ?? 0;
+      resolvedTicketsCount = resolvedCount;
+    }
+
+    // ─── Resolve plan IDs → full plan objects ─────────────────────────────────
     let plans: any[] = [];
     if (company && company.selectedPlans.length > 0) {
       plans = await this.prisma.plan.findMany({
@@ -125,12 +166,26 @@ export class UserService {
       });
     }
 
+    // ─── Shape managers for the response ─────────────────────────────────────
+    const managers = (company?.managers ?? []).map((m) => ({
+      id: m.id,
+      adminId: m.adminId,
+      position: m.admin.position,
+      firstName: m.admin.user.firstName,
+      lastName: m.admin.user.lastName,
+      email: m.admin.user.email,
+      phoneNumber: m.admin.user.phoneNumber,
+      image: m.admin.user.image,
+      assignedAt: m.assignedAt,
+    }));
+
     return {
       company: company
         ? {
             id: company.id,
             name: company.name,
             logoUrl: company.logoUrl,
+            createdAt: company.createdAt,
             plans,
             amount: company.amount,
             bundleDiscount: company.bundleDiscount,
@@ -143,6 +198,9 @@ export class UserService {
         : null,
       transactions: company?.transactions ?? [],
       openTicketsCount: company?.tickets?.length ?? 0,
+      resolvedTicketsCount,
+      totalSpent,
+      managers,
     };
   }
 
