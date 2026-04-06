@@ -11,6 +11,9 @@ import {
   ReplyTicketDto,
   UpdateTicketStatusDto,
 } from './dto/ticket.dto';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
+import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
 
 const ticketSelect = {
   id: true,
@@ -36,7 +39,8 @@ export class TicketService {
   constructor(
     private prisma: PrismaService,
     private mail: MailService,
-  ) {}
+    private eventEmitter: EventEmitter2
+  ) { }
 
   // ─── Subscriber ────────────────────────────────────────────────────────────
 
@@ -67,8 +71,18 @@ export class TicketService {
       select: ticketSelect,
     });
 
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.TICKET_CREATED,
+      title: 'Support Ticket Created',
+      message: `Your ticket #${ticket.ticketNumber} "${ticket.subject}" has been submitted.`,
+      userId,
+      companyId: user.companyId,
+      recipientType: RecipientType.USER,
+      metadata: { ticketId: ticket.id, ticketNumber: ticket.ticketNumber },
+    });
+
     // Notify admins async
-    this.notifyAdminsNewTicket(ticket, user).catch(() => {});
+    this.notifyAdminsNewTicket(ticket, user).catch(() => { });
 
     return ticket;
   }
@@ -89,11 +103,11 @@ export class TicketService {
         ...(status ? { status } : {}),
         ...(search
           ? {
-              OR: [
-                { subject: { contains: search, mode: 'insensitive' } },
-                { description: { contains: search, mode: 'insensitive' } },
-              ],
-            }
+            OR: [
+              { subject: { contains: search, mode: 'insensitive' } },
+              { description: { contains: search, mode: 'insensitive' } },
+            ],
+          }
           : {}),
       },
       select: ticketSelect,
@@ -179,7 +193,7 @@ export class TicketService {
     }
 
     // Notify admins of the customer reply
-    this.notifyAdminsUserReply(ticket, user, message.body).catch(() => {});
+    this.notifyAdminsUserReply(ticket, user, message.body).catch(() => { });
 
     return message;
   }
@@ -197,22 +211,22 @@ export class TicketService {
         ...(priority ? { priority: priority as any } : {}),
         ...(search
           ? {
-              OR: [
-                { subject: { contains: search, mode: 'insensitive' } },
-                { company: { name: { contains: search, mode: 'insensitive' } } },
-                {
-                  createdBy: {
-                    OR: [
-                      {
-                        firstName: { contains: search, mode: 'insensitive' },
-                      },
-                      { lastName: { contains: search, mode: 'insensitive' } },
-                      { email: { contains: search, mode: 'insensitive' } },
-                    ],
-                  },
+            OR: [
+              { subject: { contains: search, mode: 'insensitive' } },
+              { company: { name: { contains: search, mode: 'insensitive' } } },
+              {
+                createdBy: {
+                  OR: [
+                    {
+                      firstName: { contains: search, mode: 'insensitive' },
+                    },
+                    { lastName: { contains: search, mode: 'insensitive' } },
+                    { email: { contains: search, mode: 'insensitive' } },
+                  ],
                 },
-              ],
-            }
+              },
+            ],
+          }
           : {}),
       },
       select: ticketSelect,
@@ -269,6 +283,18 @@ export class TicketService {
       },
     });
 
+    if (!dto.isInternal) {
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+        type: NotificationType.TICKET_MESSAGE_RECEIVED,
+        title: 'New Reply on Your Ticket',
+        message: `An admin replied to your ticket #${ticket.ticketNumber}.`,
+        userId: ticket.createdById,
+        companyId: ticket.companyId,
+        recipientType: RecipientType.USER,
+        metadata: { ticketId, ticketNumber: ticket.ticketNumber },
+      });
+    }
+
     // Move to IN_PROGRESS if still OPEN
     if (ticket.status === 'OPEN' && !dto.isInternal) {
       await this.prisma.ticket.update({
@@ -279,7 +305,7 @@ export class TicketService {
 
     // Notify subscriber (only for public replies)
     if (!dto.isInternal) {
-      this.notifyUserReply(ticket, dto.body).catch(() => {});
+      this.notifyUserReply(ticket, dto.body).catch(() => { });
     }
 
     return message;
@@ -289,7 +315,7 @@ export class TicketService {
     const resolvedAt =
       dto.status === 'RESOLVED' || dto.status === 'CLOSED' ? new Date() : null;
 
-    return this.prisma.ticket.update({
+    this.prisma.ticket.update({
       where: { id: ticketId },
       data: {
         status: dto.status,
@@ -299,6 +325,22 @@ export class TicketService {
           : {}),
       },
       select: ticketSelect,
+
+    });
+
+    const updated = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: { ticketNumber: true, subject: true, companyId: true, createdById: true },
+    });
+
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.TICKET_STATUS_CHANGED,
+      title: 'Ticket Status Updated',
+      message: `Ticket #${updated?.ticketNumber} status changed to ${dto.status}.`,
+      userId: updated?.createdById,
+      companyId: updated?.companyId,
+      recipientType: RecipientType.USER,
+      metadata: { ticketId, status: dto.status },
     });
   }
 

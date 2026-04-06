@@ -51,6 +51,7 @@ model User {
   company   Company? @relation(fields: [companyId], references: [id])
   createdTickets   Ticket[]        @relation("CreatedByTickets")
   assignedTickets  Ticket[]        @relation("AssignedTickets")
+  notifications Notification[]
   ticketMessages   TicketMessage[] @relation("SentMessages")
 
   admin                      Admin?
@@ -119,6 +120,7 @@ model Company {
   users        User[]
   tickets      Ticket[]
   transactions Transaction[]
+  notifications Notification[]
   invoices     Invoice[]
   managers     CompanyManager[]
   createdAt    DateTime      @default(now())
@@ -481,4 +483,70 @@ model Broadcast {
   deletedAt      DateTime? // soft delete — null means visible
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+}
+
+
+// In-App Notification History
+// ─── In-App Notifications ─────────────────────────────────────────────────────
+
+model Notification {
+  id            String           @id @default(uuid())
+  type          NotificationType
+  title         String
+  message       String           @db.Text
+  isRead        Boolean          @default(false)
+  readAt        DateTime?
+  metadata      Json?            // e.g. { ticketId, planName, invoiceId }
+
+  // Personal notification — targets a specific user
+  userId        String?
+  user          User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Company-wide notification — targets all users in a company
+  companyId     String?
+  company       Company?         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  recipientType RecipientType    @default(USER)
+
+  createdAt     DateTime         @default(now())
+
+  @@index([userId, isRead])
+  @@index([companyId, isRead])
+  @@index([createdAt]) // for the 90-day cleanup cron job
+}
+
+enum NotificationType {
+  // Auth & Account
+  ACCOUNT_CREATED
+  EMAIL_VERIFIED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+  ONBOARDING_COMPLETED
+
+  // Subscription & Billing
+  PLAN_SUBSCRIBED
+  TRIAL_STARTED
+  TRIAL_ENDED
+  PAYMENT_SUCCESSFUL
+  SUBSCRIPTION_CANCELLED
+  SUBSCRIPTION_PAST_DUE
+
+  // Tickets
+  TICKET_CREATED
+  TICKET_STATUS_CHANGED
+  TICKET_MESSAGE_RECEIVED
+  TICKET_ASSIGNED
+
+  // Company
+  ADDED_TO_COMPANY
+  COMPANY_MANAGER_ASSIGNED
+
+  // Audit
+  AUDIT_SUBMITTED
+  AUDIT_RECOMMENDATIONS_READY
+}
+
+enum RecipientType {
+  USER
+  ADMIN
 }

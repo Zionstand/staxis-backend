@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { RenewalReminderEmail } from 'emails/renewal-reminder-email';
+import { NotificationService } from 'src/notification/notification.service';
 
 @Injectable()
 export class SchedulerService {
@@ -11,7 +12,8 @@ export class SchedulerService {
   constructor(
     private prisma: PrismaService,
     private mail: MailService,
-  ) {}
+    private notification: NotificationService
+  ) { }
 
   /**
    * Runs every day at 8:00 AM server time.
@@ -177,4 +179,20 @@ export class SchedulerService {
       }
     }
   }
+
+  /**
+  * Runs every day at midnight.
+  * Deletes notifications older than 90 days.
+  */
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+async purgeOldNotifications() {
+  try {
+    const result = await this.notification.deleteOlderThan90Days(); // ← was this.notificationService
+    if (result.count > 0) {
+      this.logger.log(`Purged ${result.count} notification(s) older than 90 days`);
+    }
+  } catch (err) {
+    this.logger.error(`Failed to purge old notifications: ${err}`);
+  }
+}
 }

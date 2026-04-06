@@ -9,6 +9,9 @@ import { MailService } from 'src/mail/mail.service';
 import { InvoiceService } from 'src/invoice/invoice.service';
 import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
 import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
+import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
 
 @Injectable()
 export class PaymentService {
@@ -16,6 +19,7 @@ export class PaymentService {
     private prisma: PrismaService,
     private mail: MailService,
     private invoiceService: InvoiceService,
+    private eventEmitter: EventEmitter2,
   ) {}
 
   async verifyPayment(userId: string, dto: VerifyPaymentDto) {
@@ -76,7 +80,21 @@ export class PaymentService {
       nextBilling.setDate(nextBilling.getDate() + 30);
     }
 
-    // 4. Update company subscription details
+    // 4. Resolve plan IDs to names + prices BEFORE company update (needed for notifications + invoice)
+    const plans = await this.prisma.plan.findMany({
+      where: { id: { in: dto.selectedPlans } },
+      select: { name: true, price: true },
+    });
+    const planNames = plans.map((p) => p.name);
+    const cycleLabel =
+      cycle === 'annually'
+        ? 'Annual'
+        : cycle === 'quarterly'
+          ? 'Quarterly'
+          : 'Monthly';
+    const description = `${planNames.join(' + ')} — ${cycleLabel} Subscription`;
+
+    // 5. Update company subscription details
     await this.prisma.company.update({
       where: { id: user.companyId },
       data: {
@@ -94,19 +112,25 @@ export class PaymentService {
       },
     });
 
-    // 5. Resolve plan IDs to names + prices for the invoice
-    const plans = await this.prisma.plan.findMany({
-      where: { id: { in: dto.selectedPlans } },
-      select: { name: true, price: true },
+    // 6. Fire notifications (non-blocking)
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.PAYMENT_SUCCESSFUL,
+      title: 'Payment Successful',
+      message: `Your payment of ₦${dto.amount.toLocaleString()} was confirmed. Subscription is now active.`,
+      userId,
+      companyId: user.companyId,
+      recipientType: RecipientType.USER,
+      metadata: { reference: dto.reference, amount: dto.amount, plans: planNames },
     });
-    const planNames = plans.map((p) => p.name);
-    const cycleLabel =
-      cycle === 'annually'
-        ? 'Annual'
-        : cycle === 'quarterly'
-          ? 'Quarterly'
-          : 'Monthly';
-    const description = `${planNames.join(' + ')} — ${cycleLabel} Subscription`;
+
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type: NotificationType.PLAN_SUBSCRIBED,
+      title: 'Subscription Activated',
+      message: `Your company is now subscribed to: ${planNames.join(', ')}.`,
+      companyId: user.companyId,
+      recipientType: RecipientType.USER,
+      metadata: { plans: dto.selectedPlans, billingCycle: cycle, nextBilling },
+    });
 
     await this.prisma.transaction.create({
       data: {
@@ -119,7 +143,7 @@ export class PaymentService {
       },
     });
 
-    // 6. Mark onboarding complete and fetch updated user for response
+    // 7. Mark onboarding complete and fetch updated user for response
     const updatedUser = await this.prisma.user.update({
       where: { id: userId },
       data: { onboardingCompleted: true },
@@ -143,11 +167,10 @@ export class PaymentService {
       },
     });
 
-    // 7. Generate invoice record + PDF, then send emails (non-blocking)
+    // 8. Generate invoice record + PDF, then send emails (non-blocking)
     const paidAt = new Date();
     const subtotal = dto.amount + (dto.discountAmount ?? 0);
 
-    // Create Invoice record and build PDF
     let invoicePdfBase64: string | undefined;
     let invoiceNumber = 0;
     try {
@@ -178,7 +201,6 @@ export class PaymentService {
         nextBilling,
       });
     } catch (err) {
-      // Invoice generation must not block payment confirmation
       console.error('Invoice generation failed:', err);
     }
 
