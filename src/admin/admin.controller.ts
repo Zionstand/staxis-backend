@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { AdminPosition } from 'generated/prisma/enums';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
@@ -61,6 +62,26 @@ export class AdminController {
   @Get('team')
   getAdminTeam() {
     return this.adminService.getAdminTeam();
+  }
+
+  // ─── Team management (Super Admin only) ──────────────────────────────────────
+
+  @Patch('team/:adminId/role')
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN')
+  updateAdminRole(
+    @Param('adminId') adminId: string,
+    @Body('position') position: AdminPosition,
+    @Req() req: any,
+  ) {
+    return this.adminService.updateAdminRole(adminId, position, req.user.id);
+  }
+
+  @Delete('team/:adminId')
+  @UseGuards(PositionGuard)
+  @RequirePosition('SUPER_ADMIN')
+  deleteAdmin(@Param('adminId') adminId: string, @Req() req: any) {
+    return this.adminService.deleteAdmin(adminId, req.user.id);
   }
 
   // ─── IT Manager Assignment (Super Admin only) ────────────────────────────────

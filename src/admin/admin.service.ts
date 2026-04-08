@@ -620,6 +620,7 @@ export class AdminService {
 
   async getAdminTeam() {
     const admins = await this.prisma.admin.findMany({
+      where: { user: { isDeleted: false } },
       include: {
         user: {
           select: {
@@ -795,5 +796,82 @@ export class AdminService {
 
   async getMyManagers(companyId: string) {
     return this.getCompanyManagers(companyId);
+  }
+
+  // ─── Team management ──────────────────────────────────────────────────────
+
+  async updateAdminRole(
+    targetAdminId: string,
+    newPosition: AdminPosition,
+    requestingUserId: string,
+  ) {
+    await this.requireSuperAdmin(requestingUserId);
+
+    const target = await this.prisma.admin.findUnique({
+      where: { id: targetAdminId },
+      include: { user: { select: { id: true } } },
+    });
+    if (!target) throw new NotFoundException('Admin not found');
+
+    if (target.user.id === requestingUserId) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+
+    const updated = await this.prisma.admin.update({
+      where: { id: targetAdminId },
+      data: { position: newPosition },
+      include: {
+        user: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    return {
+      message: `Role updated to ${newPosition}`,
+      admin: {
+        id: updated.id,
+        position: updated.position,
+        firstName: updated.user.firstName,
+        lastName: updated.user.lastName,
+      },
+    };
+  }
+
+  async deleteAdmin(targetAdminId: string, requestingUserId: string) {
+    await this.requireSuperAdmin(requestingUserId);
+
+    const target = await this.prisma.admin.findUnique({
+      where: { id: targetAdminId },
+      include: { user: { select: { id: true, firstName: true, lastName: true } } },
+    });
+    if (!target) throw new NotFoundException('Admin not found');
+
+    if (target.user.id === requestingUserId) {
+      throw new ForbiddenException('You cannot remove yourself from the team');
+    }
+
+    // Guard: never remove the last SUPER_ADMIN
+    if (target.position === AdminPosition.SUPER_ADMIN) {
+      const superAdminCount = await this.prisma.admin.count({
+        where: {
+          position: AdminPosition.SUPER_ADMIN,
+          user: { isDeleted: false },
+        },
+      });
+      if (superAdminCount <= 1) {
+        throw new ForbiddenException(
+          'Cannot remove the last Super Admin. Promote another admin first.',
+        );
+      }
+    }
+
+    // Soft-delete the user account
+    await this.prisma.user.update({
+      where: { id: target.user.id },
+      data: { isDeleted: true, refreshToken: null },
+    });
+
+    return {
+      message: `${target.user.firstName} ${target.user.lastName} has been removed from the team`,
+    };
   }
 }
