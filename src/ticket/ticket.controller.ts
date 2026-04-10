@@ -94,7 +94,7 @@ export class TicketController {
   }
 
   @Patch('admin/:id/status')
-  updateStatus(@Param('id') id: string, @Body() dto: UpdateTicketStatusDto) {
-    return this.ticketService.updateTicketStatus(id, dto);
+  updateStatus(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateTicketStatusDto) {
+    return this.ticketService.updateTicketStatus(req.user.id, id, dto);
   }
 }

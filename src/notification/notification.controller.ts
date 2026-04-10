@@ -11,26 +11,26 @@ export class NotificationController {
 
   @Get()
   findAll(@CurrentUser() user: any, @Query() dto: QueryNotificationsDto) {
-    return this.notificationService.findForUser(user.id, user.companyId ?? null, dto);
+    return this.notificationService.findForUser(user, dto);
   }
 
   @Get('unread-count')
   unreadCount(@CurrentUser() user: any) {
-    return this.notificationService.getUnreadCount(user.id, user.companyId ?? null);
+    return this.notificationService.getUnreadCount(user);
   }
 
   @Patch(':id/read')
   markAsRead(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.notificationService.markAsRead(id, user.id);
+    return this.notificationService.markAsRead(id, user);
   }
 
   @Patch('read-all')
   markAllAsRead(@CurrentUser() user: any) {
-    return this.notificationService.markAllAsRead(user.id, user.companyId ?? null);
+    return this.notificationService.markAllAsRead(user);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.notificationService.remove(id, user.id);
+    return this.notificationService.remove(id, user);
   }
 }

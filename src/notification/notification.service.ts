@@ -11,7 +11,14 @@ interface CreateNotificationInput {
   recipientType?: RecipientType;
   userId?: string;
   companyId?: string;
+  excludeUserId?: string;
   metadata?: Record<string, unknown>;
+}
+
+interface NotificationViewer {
+  id: string;
+  role: string;
+  companyId?: string | null;
 }
 
 @Injectable()
@@ -19,39 +26,68 @@ export class NotificationService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(input: CreateNotificationInput) {
+    const recipientType = input.recipientType ?? RecipientType.USER;
+    const metadata = input.metadata
+      ? (input.metadata as Prisma.InputJsonValue)
+      : Prisma.JsonNull;
+
+    if (recipientType === RecipientType.ADMIN && !input.userId) {
+      const adminRecipients = await this.prisma.user.findMany({
+        where: {
+          role: 'ADMIN',
+          isDeleted: false,
+          ...(input.excludeUserId ? { id: { not: input.excludeUserId } } : {}),
+        },
+        select: { id: true },
+      });
+
+      if (!adminRecipients.length) {
+        return { count: 0 };
+      }
+
+      return this.prisma.notification.createMany({
+        data: adminRecipients.map((admin) => ({
+          type: input.type,
+          title: input.title,
+          message: input.message,
+          recipientType,
+          userId: admin.id,
+          companyId: input.companyId ?? null,
+          metadata,
+        })),
+      });
+    }
+
+    if (
+      recipientType === RecipientType.ADMIN &&
+      input.userId &&
+      input.excludeUserId === input.userId
+    ) {
+      return null;
+    }
+
     return this.prisma.notification.create({
       data: {
         type: input.type,
         title: input.title,
         message: input.message,
-        recipientType: input.recipientType ?? RecipientType.USER,
+        recipientType,
         userId: input.userId ?? null,
         companyId: input.companyId ?? null,
-        // Fix 1: cast to Prisma.InputJsonValue to satisfy generated types
-        metadata: input.metadata
-          ? (input.metadata as Prisma.InputJsonValue)
-          : Prisma.JsonNull,
+        metadata,
       },
     });
   }
 
-  async findForUser(userId: string, companyId: string | null, dto: QueryNotificationsDto) {
+  async findForUser(user: NotificationViewer, dto: QueryNotificationsDto) {
     // Fix 2: provide fallback values since DTO fields are optional
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 20;
     const unreadOnly = dto.unreadOnly ?? false;
     const skip = (page - 1) * limit;
-
-    const where = {
-      AND: [
-        { ...(unreadOnly ? { isRead: false } : {}) },
-        {
-          OR: [
-            { userId },
-            ...(companyId ? [{ companyId }] : []),
-          ],
-        },
-      ],
+    const where: Prisma.NotificationWhereInput = {
+      ...this.buildAudienceWhere(user),
+      ...(unreadOnly ? { isRead: false } : {}),
     };
 
     const [items, total] = await Promise.all([
@@ -67,41 +103,34 @@ export class NotificationService {
     return { items, total, page, limit };
   }
 
-  async getUnreadCount(userId: string, companyId: string | null) {
+  async getUnreadCount(user: NotificationViewer) {
     return this.prisma.notification.count({
-      where: {
-        isRead: false,
-        OR: [
-          { userId },
-          ...(companyId ? [{ companyId }] : []),
-        ],
-      },
+      where: { ...this.buildAudienceWhere(user), isRead: false },
     });
   }
 
-  async markAsRead(id: string, userId: string) {
+  async markAsRead(id: string, user: NotificationViewer) {
     return this.prisma.notification.updateMany({
-      where: { id, OR: [{ userId }, { companyId: { not: null } }] },
+      where: { id, ...this.buildAudienceWhere(user) },
       data: { isRead: true, readAt: new Date() },
     });
   }
 
-  async markAllAsRead(userId: string, companyId: string | null) {
+  async markAllAsRead(user: NotificationViewer) {
     return this.prisma.notification.updateMany({
-      where: {
-        isRead: false,
-        OR: [
-          { userId },
-          ...(companyId ? [{ companyId }] : []),
-        ],
-      },
+      where: { ...this.buildAudienceWhere(user), isRead: false },
       data: { isRead: true, readAt: new Date() },
     });
   }
 
-  async remove(id: string, userId: string) {
+  async remove(id: string, user: NotificationViewer) {
     return this.prisma.notification.deleteMany({
-      where: { id, userId },
+      where: {
+        id,
+        recipientType:
+          user.role === 'ADMIN' ? RecipientType.ADMIN : RecipientType.USER,
+        userId: user.id,
+      },
     });
   }
 
@@ -111,5 +140,22 @@ export class NotificationService {
     return this.prisma.notification.deleteMany({
       where: { createdAt: { lt: cutoff } },
     });
+  }
+
+  private buildAudienceWhere(user: NotificationViewer): Prisma.NotificationWhereInput {
+    if (user.role === 'ADMIN') {
+      return {
+        recipientType: RecipientType.ADMIN,
+        userId: user.id,
+      };
+    }
+
+    return {
+      recipientType: RecipientType.USER,
+      OR: [
+        { userId: user.id },
+        ...(user.companyId ? [{ companyId: user.companyId }] : []),
+      ],
+    };
   }
 }

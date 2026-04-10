@@ -7,6 +7,7 @@ export interface NotificationEvent {
   recipientType?: RecipientType;
   userId?: string;
   companyId?: string;
+  excludeUserId?: string;
   metadata?: Record<string, unknown>;
 }
 

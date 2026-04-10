@@ -231,6 +231,7 @@ export class AuthService {
         username: true,
         image: true,
         phoneNumber: true,
+        companyId: true,
         createdAt: true,
         updatedAt: true,
         role: true,

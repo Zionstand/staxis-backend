@@ -81,8 +81,25 @@ export class TicketService {
       metadata: { ticketId: ticket.id, ticketNumber: ticket.ticketNumber },
     });
 
+    this.emitAdminTicketNotification({
+      type: NotificationType.TICKET_CREATED,
+      title: `New Ticket #${ticket.ticketNumber}`,
+      message: `${user.firstName} ${user.lastName} from ${ticket.company?.name ?? 'an unknown company'} created "${ticket.subject}".`,
+      companyId: user.companyId,
+      metadata: {
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        subject: ticket.subject,
+        companyName: ticket.company?.name ?? null,
+        category: ticket.category,
+        priority: ticket.priority,
+        actorUserId: user.id,
+        actorName: `${user.firstName} ${user.lastName}`,
+      },
+    });
+
     // Notify admins async
-    this.notifyAdminsNewTicket(ticket, user).catch(() => { });
+    this.notifyAdminsNewTicket(ticket, user, dto.description).catch(() => { });
 
     return ticket;
   }
@@ -159,8 +176,20 @@ export class TicketService {
       },
     });
 
+    if (!user?.companyId) {
+      throw new ForbiddenException('User has no company');
+    }
+
     const ticket = await this.prisma.ticket.findFirst({
-      where: { id: ticketId, companyId: user?.companyId ?? '__none__' },
+      where: { id: ticketId, companyId: user.companyId },
+      select: {
+        id: true,
+        ticketNumber: true,
+        subject: true,
+        status: true,
+        companyId: true,
+        company: { select: { name: true } },
+      },
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
 
@@ -180,7 +209,9 @@ export class TicketService {
     });
 
     // Bump ticket to OPEN if it was resolved/closed and user replies
-    if (ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') {
+    const reopened = ticket.status === 'RESOLVED' || ticket.status === 'CLOSED';
+
+    if (reopened) {
       await this.prisma.ticket.update({
         where: { id: ticketId },
         data: { status: 'OPEN', resolvedAt: null },
@@ -191,6 +222,27 @@ export class TicketService {
         data: { updatedAt: new Date() },
       });
     }
+
+    this.emitAdminTicketNotification({
+      type: NotificationType.TICKET_MESSAGE_RECEIVED,
+      title: reopened
+        ? `Ticket #${ticket.ticketNumber} Reopened`
+        : `Customer Replied to Ticket #${ticket.ticketNumber}`,
+      message: reopened
+        ? `${user.firstName} ${user.lastName} replied and reopened "${ticket.subject}".`
+        : `${user.firstName} ${user.lastName} replied to "${ticket.subject}".`,
+      companyId: ticket.companyId,
+      metadata: {
+        ticketId,
+        ticketNumber: ticket.ticketNumber,
+        subject: ticket.subject,
+        companyName: ticket.company?.name ?? null,
+        body: message.body,
+        reopened,
+        actorUserId: userId,
+        actorName: `${user.firstName} ${user.lastName}`,
+      },
+    });
 
     // Notify admins of the customer reply
     this.notifyAdminsUserReply(ticket, user, message.body).catch(() => { });
@@ -264,6 +316,7 @@ export class TicketService {
       where: { id: ticketId },
       include: {
         createdBy: { select: { firstName: true, lastName: true, email: true } },
+        company: { select: { name: true } },
       },
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
@@ -295,6 +348,29 @@ export class TicketService {
       });
     }
 
+    const adminName = `${message.sender.firstName} ${message.sender.lastName}`.trim();
+    this.emitAdminTicketNotification({
+      type: NotificationType.TICKET_MESSAGE_RECEIVED,
+      title: dto.isInternal
+        ? `Internal Note Added to Ticket #${ticket.ticketNumber}`
+        : `Admin Replied to Ticket #${ticket.ticketNumber}`,
+      message: dto.isInternal
+        ? `${adminName} added an internal note on "${ticket.subject}".`
+        : `${adminName} replied to "${ticket.subject}".`,
+      companyId: ticket.companyId,
+      excludeUserId: adminId,
+      metadata: {
+        ticketId,
+        ticketNumber: ticket.ticketNumber,
+        subject: ticket.subject,
+        companyName: ticket.company?.name ?? null,
+        body: dto.body,
+        isInternal: dto.isInternal ?? false,
+        actorUserId: adminId,
+        actorName: adminName,
+      },
+    });
+
     // Move to IN_PROGRESS if still OPEN
     if (ticket.status === 'OPEN' && !dto.isInternal) {
       await this.prisma.ticket.update({
@@ -311,11 +387,36 @@ export class TicketService {
     return message;
   }
 
-  async updateTicketStatus(ticketId: string, dto: UpdateTicketStatusDto) {
+  async updateTicketStatus(
+    adminId: string,
+    ticketId: string,
+    dto: UpdateTicketStatusDto,
+  ) {
+    const existing = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        id: true,
+        ticketNumber: true,
+        subject: true,
+        status: true,
+        companyId: true,
+        createdById: true,
+        assignedToId: true,
+        company: { select: { name: true } },
+        assignedTo: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Ticket not found');
+    }
+
     const resolvedAt =
       dto.status === 'RESOLVED' || dto.status === 'CLOSED' ? new Date() : null;
 
-    this.prisma.ticket.update({
+    const updatedTicket = await this.prisma.ticket.update({
       where: { id: ticketId },
       data: {
         status: dto.status,
@@ -324,24 +425,91 @@ export class TicketService {
           ? { assignedToId: dto.assignedToId || null }
           : {}),
       },
-      select: ticketSelect,
-
+      select: {
+        id: true,
+        ticketNumber: true,
+        subject: true,
+        status: true,
+        companyId: true,
+        createdById: true,
+        assignedToId: true,
+        company: { select: { name: true } },
+        assignedTo: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+      },
     });
 
-    const updated = await this.prisma.ticket.findUnique({
-      where: { id: ticketId },
-      select: { ticketNumber: true, subject: true, companyId: true, createdById: true },
+    const [adminActor] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: adminId },
+        select: { firstName: true, lastName: true },
+      }),
+    ]);
+
+    const statusChanged = existing.status !== updatedTicket.status;
+    const assigneeChanged =
+      dto.assignedToId !== undefined &&
+      existing.assignedToId !== (dto.assignedToId || null);
+
+    if (statusChanged) {
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+        type: NotificationType.TICKET_STATUS_CHANGED,
+        title: 'Ticket Status Updated',
+        message: `Ticket #${updatedTicket.ticketNumber} status changed to ${dto.status}.`,
+        userId: updatedTicket.createdById,
+        companyId: updatedTicket.companyId,
+        recipientType: RecipientType.USER,
+        metadata: { ticketId, status: dto.status },
+      });
+    }
+
+    const adminName =
+      adminActor?.firstName && adminActor?.lastName
+        ? `${adminActor.firstName} ${adminActor.lastName}`
+        : 'An admin';
+
+    const assignmentLabel =
+      updatedTicket.assignedToId && updatedTicket.assignedTo
+        ? `${updatedTicket.assignedTo.firstName} ${updatedTicket.assignedTo.lastName}`
+        : 'Unassigned';
+
+    const changeSummary = [
+      ...(statusChanged ? [`status changed to ${updatedTicket.status}`] : []),
+      ...(assigneeChanged ? [`assignee changed to ${assignmentLabel}`] : []),
+    ];
+
+    this.emitAdminTicketNotification({
+      type:
+        assigneeChanged && !statusChanged
+          ? NotificationType.TICKET_ASSIGNED
+          : NotificationType.TICKET_STATUS_CHANGED,
+      title:
+        assigneeChanged && !statusChanged
+          ? `Ticket #${updatedTicket.ticketNumber} Assignment Updated`
+          : `Ticket #${updatedTicket.ticketNumber} Updated`,
+      message: changeSummary.length
+        ? `${adminName} ${changeSummary.join(' and ')} on "${updatedTicket.subject}".`
+        : `${adminName} updated "${updatedTicket.subject}".`,
+      companyId: updatedTicket.companyId,
+      excludeUserId: adminId,
+      metadata: {
+        ticketId,
+        ticketNumber: updatedTicket.ticketNumber,
+        subject: updatedTicket.subject,
+        companyName: updatedTicket.company?.name ?? null,
+        status: updatedTicket.status,
+        assignedToId: updatedTicket.assignedToId,
+        assignedToName:
+          updatedTicket.assignedToId && updatedTicket.assignedTo
+            ? assignmentLabel
+            : null,
+        actorUserId: adminId,
+        actorName: adminName,
+      },
     });
 
-    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
-      type: NotificationType.TICKET_STATUS_CHANGED,
-      title: 'Ticket Status Updated',
-      message: `Ticket #${updated?.ticketNumber} status changed to ${dto.status}.`,
-      userId: updated?.createdById,
-      companyId: updated?.companyId,
-      recipientType: RecipientType.USER,
-      metadata: { ticketId, status: dto.status },
-    });
+    return updatedTicket;
   }
 
   // ─── Stats ──────────────────────────────────────────────────────────────────
@@ -402,7 +570,7 @@ export class TicketService {
     }
   }
 
-  private async notifyAdminsNewTicket(ticket: any, user: any) {
+  private async notifyAdminsNewTicket(ticket: any, user: any, description: string) {
     const admins = await this.prisma.user.findMany({
       where: { role: 'ADMIN', isDeleted: false },
       select: { email: true, firstName: true, lastName: true },
@@ -417,7 +585,7 @@ export class TicketService {
         <p><strong>Priority:</strong> ${ticket.priority}</p>
         <p><strong>Category:</strong> ${ticket.category}</p>
         <hr/>
-        <p style="white-space:pre-wrap">${ticket.description}</p>
+        <p style="white-space:pre-wrap">${description}</p>
       </div>`;
 
     for (const admin of admins) {
@@ -450,6 +618,32 @@ export class TicketService {
       toName: `${ticket.createdBy.firstName} ${ticket.createdBy.lastName}`,
       subject: `[Ticket #${ticket.ticketNumber}] New reply: ${ticket.subject}`,
       html,
+    });
+  }
+
+  private emitAdminTicketNotification({
+    type,
+    title,
+    message,
+    companyId,
+    excludeUserId,
+    metadata,
+  }: {
+    type: NotificationType;
+    title: string;
+    message: string;
+    companyId?: string | null;
+    excludeUserId?: string;
+    metadata?: Record<string, unknown>;
+  }) {
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+      type,
+      title,
+      message,
+      companyId: companyId ?? undefined,
+      recipientType: RecipientType.ADMIN,
+      excludeUserId,
+      metadata,
     });
   }
 }
