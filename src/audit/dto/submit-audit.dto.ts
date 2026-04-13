@@ -16,14 +16,17 @@ export class SubmitAuditDto {
   @IsEmail()
   email: string;
 
+  @IsOptional()
   @IsString()
-  company: string;
+  company?: string;
 
+  @IsOptional()
   @IsString()
-  role: string;
+  role?: string;
 
+  @IsOptional()
   @IsString()
-  teamSize: string;
+  teamSize?: string;
 
   @IsOptional()
   @IsString()

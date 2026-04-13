@@ -404,9 +404,9 @@ model AuditSubmission {
   // Lead info
   name           String
   email          String
-  company        String
-  role           String
-  teamSize       String
+  company        String?
+  role           String?
+  teamSize       String?
   phone          String?
   industry       String?
   platform       String?
