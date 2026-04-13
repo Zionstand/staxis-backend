@@ -12,6 +12,7 @@ import { PlansService } from './plans.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateTrackDto } from './dto/create-track.dto';
 import { CreatePlanDto } from './dto/create-plan.dto';
+import { CreateBundleDto } from './dto/create-bundle.dto';
 
 @Controller('admin/plans')
 @UseGuards(JwtAuthGuard)
@@ -47,7 +48,7 @@ export class AdminPlansController {
   }
 
   @Post('bundles')
-  createBundle(@Body() dto: any) {
+  createBundle(@Body() dto: CreateBundleDto) {
     return this.plans.createBundle(dto);
   }
 
@@ -57,7 +58,7 @@ export class AdminPlansController {
   }
 
   @Patch('bundles/:id')
-  updateBundle(@Param('id') id: string, @Body() dto: any) {
+  updateBundle(@Param('id') id: string, @Body() dto: Partial<CreateBundleDto>) {
     return this.plans.updateBundle(id, dto);
   }
 

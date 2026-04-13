@@ -6,6 +6,27 @@ import {
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateTrackDto } from './dto/create-track.dto';
 import { CreatePlanDto } from './dto/create-plan.dto';
+import { CreateBundleDto } from './dto/create-bundle.dto';
+
+// Reusable Prisma include shape for bundles
+const BUNDLE_INCLUDE = {
+  plans: {
+    orderBy: { order: 'asc' as const },
+    include: {
+      plan: {
+        select: {
+          id: true,
+          name: true,
+          price: true,
+          isCustom: true,
+          paystackMonthlyId: true,
+          highlight: true,
+          track: { select: { id: true, title: true } },
+        },
+      },
+    },
+  },
+} as const;
 
 @Injectable()
 export class PlansService {
@@ -109,57 +130,70 @@ export class PlansService {
     return this.prisma.bundle.findMany({
       where: { isActive: true },
       orderBy: { order: 'asc' },
-      include: {
-        plan1: { include: { track: { select: { id: true, title: true } } } },
-        plan2: { include: { track: { select: { id: true, title: true } } } },
-      },
+      include: BUNDLE_INCLUDE,
     });
   }
 
   async getAllBundlesAdmin() {
     return this.prisma.bundle.findMany({
       orderBy: { order: 'asc' },
-      include: {
-        plan1: { include: { track: { select: { id: true, title: true } } } },
-        plan2: { include: { track: { select: { id: true, title: true } } } },
-      },
+      include: BUNDLE_INCLUDE,
     });
   }
 
-  async createBundle(dto: {
-    name: string;
-    description?: string;
-    groupLabel: string;
-    groupTitle: string;
-    groupDesc?: string;
-    plan1Id: string;
-    plan2Id: string;
-    bundlePrice: number;
-    highlight?: boolean;
-    order?: number;
-  }) {
-    const bundle = await this.prisma.bundle.create({ data: dto });
+  async createBundle(dto: CreateBundleDto) {
+    const { planIds, ...rest } = dto;
+
+    const validCount = await this.prisma.plan.count({
+      where: { id: { in: planIds }, isActive: true },
+    });
+    if (validCount !== planIds.length) {
+      throw new BadRequestException(
+        'One or more plan IDs are invalid or inactive',
+      );
+    }
+
+    const bundle = await this.prisma.bundle.create({
+      data: {
+        ...rest,
+        plans: {
+          create: planIds.map((planId, i) => ({ planId, order: i })),
+        },
+      },
+      include: BUNDLE_INCLUDE,
+    });
     return { bundle, message: 'Bundle created' };
   }
 
-  async updateBundle(id: string, dto: Partial<{
-    name: string;
-    description: string | null;
-    groupLabel: string;
-    groupTitle: string;
-    groupDesc: string | null;
-    plan1Id: string;
-    plan2Id: string;
-    bundlePrice: number;
-    highlight: boolean;
-    order: number;
-    isActive: boolean;
-  }>) {
-    const bundle = await this.prisma.bundle.update({ where: { id }, data: dto });
+  async updateBundle(id: string, dto: Partial<CreateBundleDto>) {
+    const { planIds, ...rest } = dto;
+
+    const bundle = await this.prisma.$transaction(async (tx) => {
+      await tx.bundle.update({ where: { id }, data: rest });
+
+      if (planIds && planIds.length >= 2) {
+        const validCount = await tx.plan.count({
+          where: { id: { in: planIds }, isActive: true },
+        });
+        if (validCount !== planIds.length) {
+          throw new BadRequestException(
+            'One or more plan IDs are invalid or inactive',
+          );
+        }
+        await tx.bundlePlan.deleteMany({ where: { bundleId: id } });
+        await tx.bundlePlan.createMany({
+          data: planIds.map((planId, i) => ({ bundleId: id, planId, order: i })),
+        });
+      }
+
+      return tx.bundle.findUnique({ where: { id }, include: BUNDLE_INCLUDE });
+    });
+
     return { bundle, message: 'Bundle updated' };
   }
 
   async deleteBundle(id: string) {
+    // BundlePlan rows cascade-delete via onDelete: Cascade
     await this.prisma.bundle.delete({ where: { id } });
     return { message: 'Bundle deleted' };
   }

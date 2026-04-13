@@ -242,32 +242,41 @@ model Plan {
   trackId              String
   track                Track                 @relation(fields: [trackId], references: [id])
   featureValues        TrackFeatureValue[]
-  bundlesAsPlan1       Bundle[]              @relation("BundlePlan1")
-  bundlesAsPlan2       Bundle[]              @relation("BundlePlan2")
+  bundlePlans          BundlePlan[]
   auditRecommendations AuditRecommendation[]
   auditThresholds      AuditTrackThreshold[]
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 }
 
-// Admin-managed bundle pairings shown on pricing page
+// Admin-managed bundle offers shown on the pricing page (supports 2+ plans)
 model Bundle {
-  id          String  @id @default(uuid())
-  name        String  // e.g. "Essential Bundle"
-  description String? // e.g. "Small teams, single web presence"
-  groupLabel  String  // badge text e.g. "BUNDLE — INFRASTRUCTURE"
-  groupTitle  String  // section heading e.g. "Infrastructure Bundles"
-  groupDesc   String? @db.Text // section subtext
-  plan1Id     String
-  plan1       Plan    @relation("BundlePlan1", fields: [plan1Id], references: [id])
-  plan2Id     String
-  plan2       Plan    @relation("BundlePlan2", fields: [plan2Id], references: [id])
-  bundlePrice Float   // explicit monthly bundle price set by admin
-  highlight   Boolean @default(false)
-  order       Int     @default(0)
-  isActive    Boolean @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id          String       @id @default(uuid())
+  name        String       // e.g. "Essential Bundle"
+  description String?      // e.g. "Small teams, single web presence"
+  groupLabel  String       // badge text e.g. "BUNDLE — INFRASTRUCTURE"
+  groupTitle  String       // section heading e.g. "Infrastructure Bundles"
+  groupDesc   String?      @db.Text // section subtext
+  layout      String       @default("table") // "table" | "card"
+  bundlePrice Float        // explicit monthly bundle price set by admin
+  highlight   Boolean      @default(false)
+  order       Int          @default(0)
+  isActive    Boolean      @default(true)
+  plans       BundlePlan[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+// Join table: ordered list of plans belonging to a bundle
+model BundlePlan {
+  id       String @id @default(uuid())
+  bundleId String
+  bundle   Bundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  planId   String
+  plan     Plan   @relation(fields: [planId], references: [id])
+  order    Int    @default(0)
+
+  @@unique([bundleId, planId])
 }
 
 // Comparison table feature rows (one per track)
