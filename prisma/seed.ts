@@ -193,7 +193,8 @@ const tracksData = [
         name: 'Insight Professional',
         price: 150000,
         setupFee: 80000,
-        forLabel: 'For: SMEs (30–100 staff) making marketing and growth decisions',
+        forLabel:
+          'For: SMEs (30–100 staff) making marketing and growth decisions',
         responseTime: '',
         highlight: true,
         order: 2,
@@ -249,7 +250,7 @@ const tracksData = [
 ];
 
 async function main() {
-  console.log('Seeding tracks and plans...');
+  // console.log('Seeding tracks and plans...');
 
   for (const trackData of tracksData) {
     const { plans, ...trackFields } = trackData;
@@ -267,10 +268,10 @@ async function main() {
       });
     }
 
-    console.log(`✓ Track: ${track.title} (${plans.length} plans)`);
+    // console.log(`✓ Track: ${track.title} (${plans.length} plans)`);
   }
 
-  console.log('Seeding complete.');
+  // console.log('Seeding complete.');
 }
 
 main()

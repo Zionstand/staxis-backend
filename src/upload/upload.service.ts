@@ -66,6 +66,7 @@ export class UploadService {
           Key: key,
           Body: file.buffer,
           ContentType: file.mimetype,
+          CacheControl: 'public, max-age=31536000, immutable',
         }),
       );
 
@@ -96,6 +97,7 @@ export class UploadService {
         Key: key,
         Body: file.buffer,
         ContentType: file.mimetype,
+        CacheControl: 'public, max-age=31536000, immutable',
       }),
     );
     return { url: `${this.publicUrl}/${key}` };
@@ -110,6 +112,7 @@ export class UploadService {
         Key: key,
         Body: file.buffer,
         ContentType: file.mimetype,
+        CacheControl: 'public, max-age=31536000, immutable',
       }),
     );
     return { url: `${this.publicUrl}/${key}` };
