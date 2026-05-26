@@ -1,2 +1,6 @@
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - 'prisma'
+  - 'unrs-resolver'
 ignoredBuiltDependencies:
   - '@nestjs/core'

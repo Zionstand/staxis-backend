@@ -11,7 +11,7 @@ RUN npm install -g pnpm --prefer-offline 2>/dev/null || npm install -g pnpm
 
 # Copy dependency manifests first — maximises Docker layer cache hits.
 # A code change won't invalidate the install layer unless these change.
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 # Copy Prisma schema + config so the postinstall hook (prisma generate)
 # can run and write the generated client into ./generated/prisma/
@@ -23,7 +23,7 @@ COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 
 # Install ALL dependencies (dev deps required to compile)
 # postinstall runs `prisma generate` automatically
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # Copy application source
 COPY src ./src
