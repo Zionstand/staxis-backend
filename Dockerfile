@@ -23,7 +23,7 @@ COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 
 # Install ALL dependencies (dev deps required to compile)
 # postinstall runs `prisma generate` automatically
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --no-frozen-lockfile
 
 # Copy application source
 COPY src ./src
