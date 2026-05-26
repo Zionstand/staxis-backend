@@ -24,6 +24,9 @@
   "prisma": {
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": ["@nestjs/core", "@prisma/engines", "prisma", "unrs-resolver"]
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.998.0",
     "@neondatabase/serverless": "^1.0.2",
