@@ -101,6 +101,7 @@ export class PaymentService {
         status: 'ACTIVE',
         paymentVerified: true,
         nextBilling,
+        gracePeriodEndsAt: null,
         subscriptionType: cycle,
         paystackCustomerCode: txData.customer?.customer_code ?? null,
         paystackSubCode: txData.subscription?.subscription_code ?? null,

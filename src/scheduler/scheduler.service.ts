@@ -4,6 +4,15 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { RenewalReminderEmail } from 'emails/renewal-reminder-email';
 import { NotificationService } from 'src/notification/notification.service';
+import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+
+const GRACE_PERIOD_DAYS = 7;
+
+function gracePeriodDate(from: Date): Date {
+  const d = new Date(from);
+  d.setDate(d.getDate() + GRACE_PERIOD_DAYS);
+  return d;
+}
 
 @Injectable()
 export class SchedulerService {
@@ -12,24 +21,53 @@ export class SchedulerService {
   constructor(
     private prisma: PrismaService,
     private mail: MailService,
-    private notification: NotificationService
-  ) { }
+    private notification: NotificationService,
+  ) {}
 
   /**
    * Runs every day at 8:00 AM server time.
-   * Expires trials that have ended and sends 7-day / 3-day warnings.
+   * Expires trials that have ended (sets grace period + fires TRIAL_ENDED notification)
+   * and sends 7-day / 3-day warning emails before expiry.
    */
   @Cron(CronExpression.EVERY_DAY_AT_8AM)
   async handleTrialExpiry() {
     const now = new Date();
+    const graceEnd = gracePeriodDate(now);
 
-    // Mark expired trials as PAST_DUE
-    const expired = await this.prisma.company.updateMany({
+    // Find expired trials first so we can notify each company individually
+    const expiredTrials = await this.prisma.company.findMany({
       where: { status: 'TRIAL', trialEndsAt: { lte: now } },
-      data: { status: 'PAST_DUE' },
+      select: { id: true, name: true },
     });
-    if (expired.count > 0) {
-      this.logger.log(`Trial expired: ${expired.count} company(s) moved to PAST_DUE`);
+
+    if (expiredTrials.length > 0) {
+      // Bulk status update — also sets the 7-day grace window
+      await this.prisma.company.updateMany({
+        where: { id: { in: expiredTrials.map((c) => c.id) } },
+        data: { status: 'PAST_DUE', gracePeriodEndsAt: graceEnd },
+      });
+
+      this.logger.log(
+        `Trial expired: ${expiredTrials.length} company(s) moved to PAST_DUE (grace until ${graceEnd.toISOString()})`,
+      );
+
+      // In-app notification per company
+      for (const company of expiredTrials) {
+        try {
+          await this.notification.create({
+            type: NotificationType.TRIAL_ENDED,
+            title: 'Free Trial Ended',
+            message: `Your free trial has ended. You have a ${GRACE_PERIOD_DAYS}-day grace period — upgrade to a paid plan to keep uninterrupted access.`,
+            companyId: company.id,
+            recipientType: RecipientType.USER,
+            metadata: { gracePeriodEndsAt: graceEnd.toISOString() },
+          });
+        } catch (err) {
+          this.logger.error(
+            `Failed to create TRIAL_ENDED notification for company ${company.id}: ${err}`,
+          );
+        }
+      }
     }
 
     // Send warning emails at 7 and 3 days before expiry
@@ -69,6 +107,88 @@ export class SchedulerService {
         } catch (err) {
           this.logger.error(`Failed to send trial warning to ${primaryUser.email}: ${err}`);
         }
+      }
+    }
+  }
+
+  /**
+   * Runs every day at 8:00 AM server time.
+   * Marks active paid subscriptions as PAST_DUE when their nextBilling date has passed,
+   * sets a 7-day grace period, fires SUBSCRIPTION_PAST_DUE notification, and emails the owner.
+   */
+  @Cron(CronExpression.EVERY_DAY_AT_8AM)
+  async handleBillingExpiry() {
+    const now = new Date();
+    const graceEnd = gracePeriodDate(now);
+
+    const expired = await this.prisma.company.findMany({
+      where: {
+        status: 'ACTIVE',
+        paymentVerified: true,
+        nextBilling: { lte: now },
+      },
+      include: {
+        users: {
+          where: { isDeleted: false },
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: { firstName: true, email: true },
+        },
+      },
+    });
+
+    if (expired.length === 0) return;
+
+    await this.prisma.company.updateMany({
+      where: { id: { in: expired.map((c) => c.id) } },
+      data: { status: 'PAST_DUE', gracePeriodEndsAt: graceEnd },
+    });
+
+    this.logger.log(
+      `Billing expired: ${expired.length} company(s) moved to PAST_DUE (grace until ${graceEnd.toISOString()})`,
+    );
+
+    const renewUrl = `${process.env.FRONTEND_URL}/billing`;
+
+    for (const company of expired) {
+      // In-app notification
+      try {
+        await this.notification.create({
+          type: NotificationType.SUBSCRIPTION_PAST_DUE,
+          title: 'Subscription Payment Overdue',
+          message: `Your subscription has expired. Renew within ${GRACE_PERIOD_DAYS} days to avoid service interruption.`,
+          companyId: company.id,
+          recipientType: RecipientType.USER,
+          metadata: { gracePeriodEndsAt: graceEnd.toISOString() },
+        });
+      } catch (err) {
+        this.logger.error(
+          `Failed to create SUBSCRIPTION_PAST_DUE notification for company ${company.id}: ${err}`,
+        );
+      }
+
+      // Email the primary contact
+      const primaryUser = company.users[0];
+      if (!primaryUser) continue;
+
+      try {
+        await this.mail.sendMail({
+          toEmail: primaryUser.email,
+          toName: primaryUser.firstName,
+          subject: 'Action Required: Your Staxis subscription has expired',
+          html: `<p>Hi ${primaryUser.firstName},</p>
+<p>Your subscription for <strong>${company.name}</strong> has expired.</p>
+<p>You have a <strong>${GRACE_PERIOD_DAYS}-day grace period</strong> (until ${graceEnd.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}) during which you can still access your account.</p>
+<p><a href="${renewUrl}" style="background:#16a34a;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Renew Subscription</a></p>
+<p>If you need help, reply to this email or contact our support team.</p>`,
+        });
+        this.logger.log(
+          `Billing expiry email sent to ${primaryUser.email} [${company.name}]`,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed to send billing expiry email to ${primaryUser.email}: ${err}`,
+        );
       }
     }
   }
@@ -137,7 +257,6 @@ export class SchedulerService {
         const planIds = company.selectedPlans;
         let planNames = lastInvoice.planNames;
 
-        // If no invoice history, fall back to resolving current plan IDs
         if (!planNames?.length && planIds.length) {
           const plans = await this.prisma.plan.findMany({
             where: { id: { in: planIds } },
@@ -181,18 +300,18 @@ export class SchedulerService {
   }
 
   /**
-  * Runs every day at midnight.
-  * Deletes notifications older than 90 days.
-  */
+   * Runs every day at midnight.
+   * Deletes notifications older than 90 days.
+   */
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
-async purgeOldNotifications() {
-  try {
-    const result = await this.notification.deleteOlderThan90Days(); // ← was this.notificationService
-    if (result.count > 0) {
-      this.logger.log(`Purged ${result.count} notification(s) older than 90 days`);
+  async purgeOldNotifications() {
+    try {
+      const result = await this.notification.deleteOlderThan90Days();
+      if (result.count > 0) {
+        this.logger.log(`Purged ${result.count} notification(s) older than 90 days`);
+      }
+    } catch (err) {
+      this.logger.error(`Failed to purge old notifications: ${err}`);
     }
-  } catch (err) {
-    this.logger.error(`Failed to purge old notifications: ${err}`);
   }
-}
 }

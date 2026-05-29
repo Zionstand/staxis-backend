@@ -113,6 +113,7 @@ model Company {
   subscriptionType      String    @default("one_time") // "subscription" | "one_time"
   trialEndsAt           DateTime?
   isTrialUsed           Boolean   @default(false)
+  gracePeriodEndsAt     DateTime? // set to now+7d when status transitions to PAST_DUE
   paystackCustomerCode  String?
   paystackSubCode       String?   // Paystack subscription code (recurring plans)
 
