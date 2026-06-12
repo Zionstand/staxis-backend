@@ -22,11 +22,21 @@ import { SetNewPasswordDto } from './dto/set-new-password.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  // Cloudflare Turnstile renders a web widget and can't run in the native
+  // app, so the mobile client instead identifies itself with a shared secret
+  // header — same trust level as a public API key, backed by app-store distribution.
+  private isMobileClient(req: ExpressRequest): boolean {
+    const secret = process.env.MOBILE_APP_SECRET;
+    return !!secret && req.headers['x-app-secret'] === secret;
+  }
+
   @UseGuards(LocalAuthGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(@Request() req, @Res() res: Response) {
-    await this.authService.verifyTurnstile(req.body?.turnstileToken);
+    if (!this.isMobileClient(req)) {
+      await this.authService.verifyTurnstile(req.body?.turnstileToken);
+    }
 
     const { access_token, refresh_token, user } = await this.authService.login(
       req.user,
@@ -49,16 +59,26 @@ export class AuthController {
       maxAge: sessionMs,
     });
 
-    return res.json({ user, message: `Welcome back, ${user.firstName}` });
+    // Cookies handle auth for the web app; mobile/native clients can't use
+    // them, so also return the tokens directly for storage in SecureStore.
+    return res.json({
+      user,
+      message: `Welcome back, ${user.firstName}`,
+      access_token,
+      refresh_token,
+    });
   }
 
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   async registerUser(
     @Body() registerUser: RegisterUserDto,
+    @Req() req: ExpressRequest,
     @Res() res: Response,
   ) {
-    await this.authService.verifyTurnstile(registerUser.turnstileToken);
+    if (!this.isMobileClient(req)) {
+      await this.authService.verifyTurnstile(registerUser.turnstileToken);
+    }
 
     const { access_token, refresh_token, user } =
       await this.authService.register(registerUser);
@@ -76,13 +96,20 @@ export class AuthController {
       maxAge: sessionMs,
     });
 
-    return res.json({ user, message: `Welcome to Staxis, ${user.firstName}` });
+    return res.json({
+      user,
+      message: `Welcome to Staxis, ${user.firstName}`,
+      access_token,
+      refresh_token,
+    });
   }
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: ExpressRequest, @Res() res: Response) {
-    const refreshToken = req.cookies?.refreshToken;
+    // Web clients store the refresh token in a cookie; mobile clients send it
+    // in the body since they have no cookie jar.
+    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
     if (refreshToken) {
       await this.authService.logout(refreshToken);
     }
@@ -96,8 +123,13 @@ export class AuthController {
 
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
-  async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
-    await this.authService.verifyTurnstile(forgotPasswordDto.turnstileToken);
+  async forgotPassword(
+    @Body() forgotPasswordDto: ForgotPasswordDto,
+    @Req() req: ExpressRequest,
+  ) {
+    if (!this.isMobileClient(req)) {
+      await this.authService.verifyTurnstile(forgotPasswordDto.turnstileToken);
+    }
     return this.authService.sendPasswordResetOTP(forgotPasswordDto.email);
   }
 
@@ -110,9 +142,10 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(@Req() req: ExpressRequest, @Res() res: Response) {
-    // Only read the dedicated refresh token cookie — never fall back to the
-    // access token cookie (they serve completely different purposes).
-    const refreshToken = req.cookies?.refreshToken;
+    // Web clients send the refresh token via its dedicated cookie (never the
+    // access token cookie — they serve completely different purposes).
+    // Mobile/native clients have no cookie jar, so they send it in the body.
+    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
 
     if (!refreshToken) {
       return res
@@ -147,7 +180,11 @@ export class AuthController {
       maxAge: sessionMs,
     });
 
-    return res.json({ user });
+    return res.json({
+      user,
+      access_token: accessToken,
+      refresh_token: newRefreshToken,
+    });
   }
 
   @Post('set-new-password')

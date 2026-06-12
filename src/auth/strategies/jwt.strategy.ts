@@ -4,15 +4,20 @@ import { AuthService, JwtPayload } from '../auth.service';
 
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 
+const cookieExtractor = (req: any): string | null => {
+  return req?.cookies?.['accessToken'] ?? null;
+};
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(private authService: AuthService) {
     super({
-      // jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      jwtFromRequest: (req) => {
-        if (!req || !req.cookies) return null;
-        return req.cookies['accessToken']; // read from cookie
-      },
+      // Web clients send the access token via an HTTP-only cookie; mobile/native
+      // clients can't rely on cookies, so fall back to an Authorization: Bearer header.
+      jwtFromRequest: ExtractJwt.fromExtractors([
+        cookieExtractor,
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ]),
       ignoreExpiration: false,
       secretOrKey: process.env.JWT_SECRET!,
     });
