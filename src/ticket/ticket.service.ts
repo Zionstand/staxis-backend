@@ -315,7 +315,7 @@ export class TicketService {
     const resolvedAt =
       dto.status === 'RESOLVED' || dto.status === 'CLOSED' ? new Date() : null;
 
-    this.prisma.ticket.update({
+    const updated = await this.prisma.ticket.update({
       where: { id: ticketId },
       data: {
         status: dto.status,
@@ -325,23 +325,19 @@ export class TicketService {
           : {}),
       },
       select: ticketSelect,
-
-    });
-
-    const updated = await this.prisma.ticket.findUnique({
-      where: { id: ticketId },
-      select: { ticketNumber: true, subject: true, companyId: true, createdById: true },
     });
 
     this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
       type: NotificationType.TICKET_STATUS_CHANGED,
       title: 'Ticket Status Updated',
-      message: `Ticket #${updated?.ticketNumber} status changed to ${dto.status}.`,
-      userId: updated?.createdById,
-      companyId: updated?.companyId,
+      message: `Ticket #${updated.ticketNumber} status changed to ${dto.status}.`,
+      userId: updated.createdBy.id,
+      companyId: updated.company.id,
       recipientType: RecipientType.USER,
       metadata: { ticketId, status: dto.status },
     });
+
+    return updated;
   }
 
   // ─── Stats ──────────────────────────────────────────────────────────────────
