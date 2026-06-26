@@ -5,8 +5,10 @@ import { MailService } from 'src/mail/mail.service';
 import { RenewalReminderEmail } from 'emails/renewal-reminder-email';
 import { NotificationService } from 'src/notification/notification.service';
 import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+import { TicketService } from 'src/ticket/ticket.service';
 
 const GRACE_PERIOD_DAYS = 7;
+const TICKET_INACTIVITY_HOURS = 72;
 
 function gracePeriodDate(from: Date): Date {
   const d = new Date(from);
@@ -22,7 +24,27 @@ export class SchedulerService {
     private prisma: PrismaService,
     private mail: MailService,
     private notification: NotificationService,
+    private ticket: TicketService,
   ) {}
+
+  /**
+   * Runs every day at 2:00 AM server time.
+   * Auto-closes support tickets with no activity for 72 hours
+   * (last reply or status change). Each closed ticket notifies and emails the subscriber.
+   */
+  @Cron(CronExpression.EVERY_DAY_AT_2AM)
+  async handleStaleTicketAutoClose() {
+    try {
+      const closed = await this.ticket.autoCloseStaleTickets(TICKET_INACTIVITY_HOURS);
+      if (closed > 0) {
+        this.logger.log(
+          `Auto-closed ${closed} ticket(s) inactive for ${TICKET_INACTIVITY_HOURS}h`,
+        );
+      }
+    } catch (err) {
+      this.logger.error(`Failed to auto-close stale tickets: ${err}`);
+    }
+  }
 
   /**
    * Runs every day at 8:00 AM server time.

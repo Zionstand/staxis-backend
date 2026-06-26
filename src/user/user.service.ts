@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { UpdateMeDto } from './dto/update-me.dto';
+import { UpdateCompanyDto } from './dto/update-company.dto';
 
 @Injectable()
 export class UserService {
@@ -55,6 +57,57 @@ export class UserService {
       ...rest,
       adminPosition: admin?.position ?? null,
     };
+  }
+
+  async updateMe(userId: string, dto: UpdateMeDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
+
+    // Prisma ignores `undefined`, so unsent fields are left untouched.
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        phoneNumber: dto.phoneNumber,
+        address: dto.address,
+        city: dto.city,
+        state: dto.state,
+        country: dto.country,
+      },
+    });
+
+    return this.getMe(userId);
+  }
+
+  async updateMyCompany(userId: string, dto: UpdateCompanyDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+    if (!user?.companyId) {
+      throw new BadRequestException('You do not have a company to update');
+    }
+
+    // The slug is intentionally left untouched here — it's a stable identifier,
+    // and regenerating it from a renamed company risks unique collisions.
+    await this.prisma.company.update({
+      where: { id: user.companyId },
+      data: {
+        name: dto.companyName,
+        websiteUrl: dto.website,
+        industry: dto.industry,
+        companySize: dto.companySize,
+        address: dto.address,
+        city: dto.city,
+        state: dto.state,
+        country: dto.country,
+        companyPhone: dto.companyPhone,
+        rcNumber: dto.rcNumber,
+      },
+    });
+
+    return this.getMe(userId);
   }
 
   async changePassword(
@@ -201,6 +254,46 @@ export class UserService {
       resolvedTicketsCount,
       totalSpent,
       managers,
+    };
+  }
+
+  async getTransactions(userId: string, page = 1, limit = 20) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+
+    const safeLimit = Math.min(Math.max(limit, 1), 50);
+    const safePage = Math.max(page, 1);
+
+    if (!user?.companyId) {
+      return {
+        transactions: [],
+        total: 0,
+        page: safePage,
+        limit: safeLimit,
+        hasMore: false,
+      };
+    }
+
+    const [transactions, total] = await Promise.all([
+      this.prisma.transaction.findMany({
+        where: { companyId: user.companyId },
+        orderBy: { date: 'desc' },
+        skip: (safePage - 1) * safeLimit,
+        take: safeLimit,
+      }),
+      this.prisma.transaction.count({
+        where: { companyId: user.companyId },
+      }),
+    ]);
+
+    return {
+      transactions,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      hasMore: safePage * safeLimit < total,
     };
   }
 

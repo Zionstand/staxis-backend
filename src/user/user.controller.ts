@@ -1,7 +1,17 @@
-import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Patch,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { UserService } from './user.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { UpdateMeDto } from './dto/update-me.dto';
+import { UpdateCompanyDto } from './dto/update-company.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('user')
@@ -11,6 +21,16 @@ export class UserController {
   @Get('me')
   getMe(@Req() req: any) {
     return this.userService.getMe(req.user.id);
+  }
+
+  @Patch('me')
+  updateMe(@Req() req: any, @Body() dto: UpdateMeDto) {
+    return this.userService.updateMe(req.user.id, dto);
+  }
+
+  @Patch('company')
+  updateMyCompany(@Req() req: any, @Body() dto: UpdateCompanyDto) {
+    return this.userService.updateMyCompany(req.user.id, dto);
   }
 
   @Patch('password')
@@ -26,6 +46,19 @@ export class UserController {
   @Get('dashboard')
   getDashboard(@Req() req: any) {
     return this.userService.getDashboardData(req.user.id);
+  }
+
+  @Get('transactions')
+  getTransactions(
+    @Req() req: any,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.userService.getTransactions(
+      req.user.id,
+      Number(page) || 1,
+      Number(limit) || 20,
+    );
   }
 
   @Get('my-managers')

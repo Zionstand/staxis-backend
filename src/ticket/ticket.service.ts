@@ -337,7 +337,50 @@ export class TicketService {
       metadata: { ticketId, status: dto.status },
     });
 
+    // Email the subscriber about the status change
+    this.notifyUserStatusChange(updated, dto.status).catch(() => { });
+
     return updated;
+  }
+
+  /**
+   * Auto-close tickets with no activity for the given number of hours.
+   * Targets OPEN / IN_PROGRESS / ON_HOLD / RESOLVED tickets whose `updatedAt`
+   * (last reply or status change) is older than the cutoff. Each closed ticket
+   * fires the in-app notification and emails the subscriber.
+   * Returns the number of tickets closed.
+   */
+  async autoCloseStaleTickets(inactiveHours = 72): Promise<number> {
+    const cutoff = new Date(Date.now() - inactiveHours * 60 * 60 * 1000);
+
+    const stale = await this.prisma.ticket.findMany({
+      where: {
+        status: { in: ['OPEN', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED'] },
+        updatedAt: { lte: cutoff },
+      },
+      select: ticketSelect,
+    });
+
+    for (const ticket of stale) {
+      await this.prisma.ticket.update({
+        where: { id: ticket.id },
+        data: { status: 'CLOSED', resolvedAt: new Date() },
+      });
+
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
+        type: NotificationType.TICKET_STATUS_CHANGED,
+        title: 'Ticket Closed',
+        message: `Ticket #${ticket.ticketNumber} was automatically closed after ${inactiveHours} hours of inactivity.`,
+        userId: ticket.createdBy.id,
+        companyId: ticket.company.id,
+        recipientType: RecipientType.USER,
+        metadata: { ticketId: ticket.id, status: 'CLOSED', auto: true },
+      });
+
+      await this.notifyUserStatusChange(ticket, 'CLOSED').catch(() => { });
+    }
+
+    return stale.length;
   }
 
   // ─── Stats ──────────────────────────────────────────────────────────────────
@@ -424,6 +467,37 @@ export class TicketService {
         html,
       });
     }
+  }
+
+  private async notifyUserStatusChange(ticket: any, status: TicketStatus) {
+    const STATUS_LABELS: Record<string, string> = {
+      OPEN: 'Open',
+      IN_PROGRESS: 'In Progress',
+      ON_HOLD: 'On Hold',
+      RESOLVED: 'Resolved',
+      CLOSED: 'Closed',
+    };
+    const label = STATUS_LABELS[status] ?? status;
+
+    const html = `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+        <h2 style="color:#111">Your ticket #${ticket.ticketNumber} is now ${label}</h2>
+        <p><strong>Subject:</strong> ${ticket.subject}</p>
+        <p>The status of your support ticket has been updated to <strong>${label}</strong>.</p>
+        <p style="margin-top:24px">
+          <a href="${process.env.FRONTEND_URL}/support/${ticket.id}"
+             style="background:#e11d48;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">
+            View Ticket
+          </a>
+        </p>
+      </div>`;
+
+    await this.mail.sendMail({
+      toEmail: ticket.createdBy.email,
+      toName: `${ticket.createdBy.firstName} ${ticket.createdBy.lastName}`,
+      subject: `[Ticket #${ticket.ticketNumber}] Status updated: ${label}`,
+      html,
+    });
   }
 
   private async notifyUserReply(ticket: any, body: string) {
