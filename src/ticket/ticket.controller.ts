@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { TicketService } from './ticket.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { SubscriptionGuard } from 'src/guards/subscription.guard';
 import {
   CreateTicketDto,
   ReplyTicketDto,
@@ -20,7 +21,11 @@ import {
 } from './dto/ticket.dto';
 import { TicketStatus } from 'generated/prisma/enums';
 
-@UseGuards(JwtAuthGuard)
+// Order matters: JwtAuthGuard runs first and populates req.user, then
+// SubscriptionGuard reads it to gate writes (create/reply) behind a paid or
+// active-trial subscription. Reads and admin routes are allowed through by the
+// guard itself.
+@UseGuards(JwtAuthGuard, SubscriptionGuard)
 @Controller('tickets')
 export class TicketController {
   constructor(private ticketService: TicketService) {}

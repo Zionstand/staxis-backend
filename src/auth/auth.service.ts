@@ -9,7 +9,7 @@ import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
 import { plainToClass } from 'class-transformer';
 import slugify from 'slugify';
-import { OAuth2Client } from 'google-auth-library';
+import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { UserResponseDto } from './dto/user-response.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { notDeleted } from 'src/utils/prismaFilters';
@@ -516,8 +516,8 @@ export class AuthService {
   }
 
   // ── Google OAuth ──────────────────────────────────────────────────────────
-  // Exchanges an authorization code for a Google user profile, then upserts
-  // the user: link by email if an account already exists, otherwise create new.
+  // Web (authorization-code flow): the browser returns a one-time `code` which
+  // we exchange using the confidential web client (id + secret) for an ID token.
   async googleExchange(code: string, redirectUri: string) {
     const oauthClient = new OAuth2Client(
       process.env.GOOGLE_CLIENT_ID,
@@ -533,7 +533,37 @@ export class AuthService {
       audience: process.env.GOOGLE_CLIENT_ID,
     });
 
-    const payload = ticket.getPayload();
+    return this.upsertGoogleUser(ticket.getPayload());
+  }
+
+  // Native (iOS/Android): the device signs in on-device via the Google SDK and
+  // hands us the resulting ID token directly — no code, no secret. We just
+  // verify the token's signature + audience and upsert the same way.
+  async googleIdTokenLogin(idToken: string) {
+    const oauthClient = new OAuth2Client();
+    const ticket = await oauthClient.verifyIdToken({
+      idToken,
+      audience: this.googleAudiences(),
+    });
+
+    return this.upsertGoogleUser(ticket.getPayload());
+  }
+
+  // Accepted `aud` values for a Google ID token. The native SDK is configured
+  // with the web client id as its serverClientId, so tokens are normally minted
+  // for the web client; the iOS/Android client ids are accepted too in case a
+  // platform mints a token for its own client.
+  private googleAudiences(): string[] {
+    return [
+      process.env.GOOGLE_CLIENT_ID,
+      process.env.GOOGLE_IOS_CLIENT_ID,
+      process.env.GOOGLE_ANDROID_CLIENT_ID,
+    ].filter(Boolean) as string[];
+  }
+
+  // Links/creates a user from a verified Google profile, then issues a session.
+  // Shared by both the web code flow and the native ID-token flow.
+  private async upsertGoogleUser(payload: TokenPayload | undefined) {
     if (!payload || !payload.email) {
       throw new UnauthorizedException('Google did not return a valid profile');
     }

@@ -19,6 +19,7 @@ import { TicketModule } from './ticket/ticket.module';
 import { InvoiceModule } from './invoice/invoice.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
 import { NotificationModule } from './notification/notification.module';
+import { OndemandModule } from './ondemand/ondemand.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { SubscriptionGuard } from './guards/subscription.guard';
 
@@ -41,6 +42,7 @@ import { SubscriptionGuard } from './guards/subscription.guard';
     InvoiceModule,
     SchedulerModule,
     NotificationModule,
+    OndemandModule,
     EventEmitterModule.forRoot(),
   ],
   controllers: [AppController],

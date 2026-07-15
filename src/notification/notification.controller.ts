@@ -1,13 +1,52 @@
-import { Controller, Get, Patch, Delete, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { NotificationService } from './notification.service';
+import { PushService } from './push.service';
 import { QueryNotificationsDto } from './dto/query-notifications.dto';
+import { RegisterPushTokenDto, RemovePushTokenDto } from './dto/register-push-token.dto';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationController {
-  constructor(private readonly notificationService: NotificationService) {}
+  constructor(
+    private readonly notificationService: NotificationService,
+    private readonly push: PushService,
+  ) {}
+
+  // Registering/removing a device token must work regardless of subscription
+  // status — a past-due user still needs payment-reminder pushes.
+  @Post('push-token')
+  @SkipSubscriptionCheck()
+  registerPushToken(@CurrentUser() user: any, @Body() dto: RegisterPushTokenDto) {
+    return this.push.registerToken(user.id, dto.token, dto.platform);
+  }
+
+  @Delete('push-token')
+  @SkipSubscriptionCheck()
+  removePushToken(@Body() dto: RemovePushTokenDto) {
+    return this.push.removeToken(dto.token);
+  }
+
+  // Diagnostic: sends a test push to the caller's own devices. Reports the
+  // number of registered tokens so the client can distinguish "no device
+  // registered" from "sent but not delivered" (a credentials issue).
+  @Post('push-test')
+  @SkipSubscriptionCheck()
+  sendTestPush(@CurrentUser() user: any) {
+    return this.push.sendTest(user.id);
+  }
 
   @Get()
   findAll(@CurrentUser() user: any, @Query() dto: QueryNotificationsDto) {

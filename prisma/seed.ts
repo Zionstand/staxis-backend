@@ -249,26 +249,139 @@ const tracksData = [
   },
 ];
 
+// STAXIS On-Demand rate card (effective 2026). Categories carry the hourly rate;
+// fixed-price tasks are filed under the closest category (admin-editable later).
+const serviceCatalogue: {
+  name: string;
+  slug: string;
+  hourlyRate: number;
+  description: string;
+  order: number;
+  tasks: { name: string; fixedPrice: number; unit?: string; order: number }[];
+}[] = [
+  {
+    name: 'Standard Support',
+    slug: 'standard-support',
+    hourlyRate: 15000,
+    description:
+      'General IT support, email configuration, password resets, basic troubleshooting, user access, WhatsApp and phone support.',
+    order: 1,
+    tasks: [],
+  },
+  {
+    name: 'Technical Operations',
+    slug: 'technical-operations',
+    hourlyRate: 25000,
+    description:
+      'Microsoft 365 administration, DNS, WordPress technical work, server tasks, cPanel/hosting, plugin and theme configuration.',
+    order: 2,
+    tasks: [
+      { name: 'Email security setup — SPF, DKIM, DMARC (one domain)', fixedPrice: 35000, order: 1 },
+      { name: 'Microsoft 365 user onboarding (1–5 users)', fixedPrice: 10000, unit: 'per user', order: 2 },
+      { name: 'Microsoft 365 user offboarding & access revocation', fixedPrice: 8000, unit: 'per user', order: 3 },
+      { name: 'Microsoft 365 tenant audit report', fixedPrice: 60000, order: 4 },
+      { name: 'MFA configuration & enforcement for a team', fixedPrice: 25000, order: 5 },
+      { name: 'Shared mailbox or distribution group setup', fixedPrice: 15000, order: 6 },
+      { name: 'Email signature deployment (up to 20 users)', fixedPrice: 20000, order: 7 },
+      { name: 'WordPress security audit & written report', fixedPrice: 45000, order: 8 },
+      { name: 'One managed content deployment (outside plan scope)', fixedPrice: 12000, order: 9 },
+      { name: 'Emergency site restoration from backup', fixedPrice: 75000, order: 10 },
+      { name: 'Domain & DNS migration', fixedPrice: 40000, order: 11 },
+      { name: 'SSL certificate installation & verification', fixedPrice: 18000, order: 12 },
+      { name: 'Web Application Firewall (WAF) initial configuration', fixedPrice: 35000, order: 13 },
+      { name: 'Site speed & performance audit with recommendations', fixedPrice: 40000, order: 14 },
+      { name: 'Monthly backup setup & verification (one-time)', fixedPrice: 22000, order: 15 },
+    ],
+  },
+  {
+    name: 'Data & Analytics',
+    slug: 'data-analytics',
+    hourlyRate: 30000,
+    description:
+      'Power BI development, dashboard edits, data cleanup, custom reports, analytics configuration, KPI framework work.',
+    order: 3,
+    tasks: [
+      { name: 'Power BI dashboard — single new report page', fixedPrice: 55000, order: 1 },
+      { name: 'Google Analytics or Meta Pixel installation & verification', fixedPrice: 20000, order: 2 },
+      { name: 'One-time data audit & quality assessment report', fixedPrice: 50000, order: 3 },
+      { name: 'Custom KPI framework design (document only)', fixedPrice: 45000, order: 4 },
+      { name: 'Monthly intelligence report (one month, no subscription)', fixedPrice: 65000, order: 5 },
+    ],
+  },
+  {
+    name: 'AI & Automation',
+    slug: 'ai-automation',
+    hourlyRate: 35000,
+    description:
+      'Make.com workflow builds, chatbot configuration and knowledge bases, CRM integrations, API connections, prompt engineering.',
+    order: 4,
+    tasks: [
+      { name: 'Make.com workflow build — simple (up to 3 steps)', fixedPrice: 50000, order: 1 },
+      { name: 'Make.com workflow build — complex (4+ steps)', fixedPrice: 90000, order: 2 },
+      { name: 'AI chatbot knowledge base update & retraining', fixedPrice: 25000, order: 3 },
+      { name: 'CRM integration (single platform connection)', fixedPrice: 60000, order: 4 },
+      { name: 'Automated lead capture & routing workflow', fixedPrice: 70000, order: 5 },
+      { name: 'AI output quality audit & optimisation report', fixedPrice: 40000, order: 6 },
+    ],
+  },
+  {
+    name: 'Strategy & Consulting',
+    slug: 'strategy-consulting',
+    hourlyRate: 40000,
+    description:
+      'IT strategy sessions, digital operations audits, architecture planning, technology roadmap reviews, advisory calls.',
+    order: 5,
+    tasks: [],
+  },
+];
+
+async function seedServices() {
+  // Idempotent: clear the catalogue (tasks cascade) and reseed from the rate card.
+  await prisma.serviceCategory.deleteMany();
+  for (const cat of serviceCatalogue) {
+    const { tasks, ...fields } = cat;
+    await prisma.serviceCategory.create({
+      data: {
+        ...fields,
+        tasks: {
+          create: tasks.map((t) => ({
+            name: t.name,
+            fixedPrice: t.fixedPrice,
+            unit: t.unit ?? null,
+            order: t.order,
+            pricingType: 'FIXED',
+          })),
+        },
+      },
+    });
+  }
+}
+
 async function main() {
   // console.log('Seeding tracks and plans...');
 
-  for (const trackData of tracksData) {
-    const { plans, ...trackFields } = trackData;
+  // Catalogue is idempotent (clears + reseeds), so this is always safe to run.
+  await seedServices();
 
-    const track = await prisma.track.create({
-      data: trackFields,
-    });
+  // Tracks/plans use create() (not upsert) — only seed them on an empty DB so
+  // re-running for the services catalogue never duplicates the subscription plans.
+  if ((await prisma.track.count()) === 0) {
+    for (const trackData of tracksData) {
+      const { plans, ...trackFields } = trackData;
 
-    for (const planData of plans) {
-      await prisma.plan.create({
-        data: {
-          ...planData,
-          trackId: track.id,
-        },
+      const track = await prisma.track.create({
+        data: trackFields,
       });
-    }
 
-    // console.log(`✓ Track: ${track.title} (${plans.length} plans)`);
+      for (const planData of plans) {
+        await prisma.plan.create({
+          data: {
+            ...planData,
+            trackId: track.id,
+          },
+        });
+      }
+    }
   }
 
   // console.log('Seeding complete.');

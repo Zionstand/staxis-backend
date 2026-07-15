@@ -43,6 +43,11 @@ export class UserController {
     );
   }
 
+  @Get('subscription')
+  getSubscription(@Req() req: any) {
+    return this.userService.getSubscriptionStatus(req.user.id);
+  }
+
   @Get('dashboard')
   getDashboard(@Req() req: any) {
     return this.userService.getDashboardData(req.user.id);

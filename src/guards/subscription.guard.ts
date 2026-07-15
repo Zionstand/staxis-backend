@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { IS_PUBLIC_KEY } from 'src/decorators/public.decorator';
 import { SKIP_SUBSCRIPTION_KEY } from 'src/decorators/skip-subscription.decorator';
+import { evaluateSubscription } from './subscription.util';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -46,49 +47,66 @@ export class SubscriptionGuard implements CanActivate {
     // Read-only methods are always allowed (dashboard, ticket list, etc.)
     if (READ_METHODS.has(request.method)) return true;
 
+    // Billing/account support is always reachable, even on a lapsed subscription:
+    // a customer must be able to open a ticket about the very payment problem that
+    // would otherwise lock them out. Scoped to ticket creation with a BILLING
+    // category so it can't be abused to bypass the gate on other writes.
+    const handlerName = context.getHandler().name;
+    if (handlerName === 'createTicket' && request.body?.category === 'BILLING') {
+      return true;
+    }
+
+    // …and let them continue that conversation: replies to a BILLING ticket are
+    // allowed too (the ticket's category is the source of truth here, so it can't
+    // be spoofed via the request body).
+    if (handlerName === 'replyToTicket' && request.params?.id) {
+      const ticket = await this.prisma.ticket.findUnique({
+        where: { id: request.params.id },
+        select: { category: true },
+      });
+      if (ticket?.category === 'BILLING') return true;
+    }
+
     // Fetch company subscription status
     const userData = await this.prisma.user.findUnique({
       where: { id: user.id },
       select: {
         company: {
-          select: { status: true, gracePeriodEndsAt: true },
+          select: {
+            status: true,
+            gracePeriodEndsAt: true,
+            paymentVerified: true,
+            trialEndsAt: true,
+          },
         },
       },
     });
 
-    const company = userData?.company;
+    const company = userData?.company ?? null;
 
-    // No company yet (mid-onboarding) — allow through
-    if (!company) return true;
+    // Entitlement rule lives in one shared place (evaluateSubscription) so this
+    // guard and the /user/subscription endpoint that drives the client UI agree.
+    const entitlement = evaluateSubscription(company);
 
-    const { status, gracePeriodEndsAt } = company;
-
-    if (status === 'ACTIVE' || status === 'TRIAL') return true;
-
-    if (status === 'PAST_DUE') {
-      const now = new Date();
-      // Within the 7-day grace period — allow writes but signal the client
-      if (gracePeriodEndsAt && gracePeriodEndsAt > now) {
+    if (entitlement.allowed) {
+      // Within the 7-day grace period — allow the write but signal the client.
+      if (entitlement.inGrace && entitlement.gracePeriodEndsAt) {
         const res = context.switchToHttp().getResponse();
         res.setHeader('X-Subscription-Warning', 'grace-period');
         res.setHeader(
           'X-Grace-Period-Ends',
-          gracePeriodEndsAt.toISOString(),
+          entitlement.gracePeriodEndsAt.toISOString(),
         );
-        return true;
       }
+      return true;
     }
 
-    // PAST_DUE (grace expired) or CANCELLED
     throw new HttpException(
       {
         statusCode: HttpStatus.PAYMENT_REQUIRED,
         error: 'Payment Required',
-        message:
-          status === 'CANCELLED'
-            ? 'Your subscription has been cancelled. Please resubscribe to continue.'
-            : 'Your subscription has expired. Renew your plan to continue using this feature.',
-        subscriptionStatus: status,
+        message: entitlement.message,
+        subscriptionStatus: entitlement.status,
       },
       HttpStatus.PAYMENT_REQUIRED,
     );

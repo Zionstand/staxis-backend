@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from 'generated/prisma/client';
 import { NotificationType, RecipientType } from './enums/notification-type.enum';
 import { QueryNotificationsDto } from './dto/query-notifications.dto';
+import { PushService } from './push.service';
 
 interface CreateNotificationInput {
   type: NotificationType;
@@ -16,10 +17,13 @@ interface CreateNotificationInput {
 
 @Injectable()
 export class NotificationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly push: PushService,
+  ) {}
 
   async create(input: CreateNotificationInput) {
-    return this.prisma.notification.create({
+    const created = await this.prisma.notification.create({
       data: {
         type: input.type,
         title: input.title,
@@ -33,6 +37,44 @@ export class NotificationService {
           : Prisma.JsonNull,
       },
     });
+
+    // Fire a mobile push for USER-facing notifications (best-effort, non-blocking).
+    if ((input.recipientType ?? RecipientType.USER) === RecipientType.USER) {
+      void this.dispatchPush(created.id, created.type, created.title, created.message, input);
+    }
+
+    return created;
+  }
+
+  /** Resolve the target user(s) for a notification and send them a push. */
+  private async dispatchPush(
+    notificationId: string,
+    type: string,
+    title: string,
+    message: string,
+    input: CreateNotificationInput,
+  ) {
+    try {
+      let userIds: string[] = [];
+      if (input.userId) {
+        userIds = [input.userId];
+      } else if (input.companyId) {
+        const users = await this.prisma.user.findMany({
+          where: { companyId: input.companyId, isDeleted: false },
+          select: { id: true },
+        });
+        userIds = users.map((u) => u.id);
+      }
+      if (userIds.length === 0) return;
+
+      const data: Record<string, unknown> = { notificationId, type };
+      const ticketId = (input.metadata as { ticketId?: unknown } | undefined)?.ticketId;
+      if (typeof ticketId === 'string') data.ticketId = ticketId;
+
+      await this.push.sendToUsers(userIds, { title, body: message, data });
+    } catch {
+      // Push is best-effort — never let it break notification creation.
+    }
   }
 
   async findForUser(userId: string, companyId: string | null, dto: QueryNotificationsDto) {

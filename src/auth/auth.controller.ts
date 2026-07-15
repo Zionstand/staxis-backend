@@ -213,4 +213,20 @@ export class AuthController {
     // more reliable than forwarding Set-Cookie headers across a server fetch.
     return { user, access_token, refresh_token };
   }
+
+  // Native iOS/Android sign-in: the mobile app authenticates on-device with the
+  // Google SDK and posts the resulting ID token here. No cookie jar on native,
+  // so tokens are returned in the body for storage in SecureStore.
+  @Post('google/id-token')
+  @HttpCode(HttpStatus.OK)
+  async googleIdToken(@Body() body: { idToken: string }) {
+    if (!body.idToken) {
+      throw new BadRequestException('idToken is required');
+    }
+
+    const { access_token, refresh_token, user } =
+      await this.authService.googleIdTokenLogin(body.idToken);
+
+    return { user, access_token, refresh_token };
+  }
 }

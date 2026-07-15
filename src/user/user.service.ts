@@ -7,10 +7,58 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
+import { evaluateSubscription } from 'src/guards/subscription.util';
 
 @Injectable()
 export class UserService {
   constructor(private prisma: PrismaService) {}
+
+  /**
+   * Lightweight subscription entitlement for the client to gate ticket creation
+   * (and other paid features) *before* the user fills out a form. Uses the same
+   * evaluateSubscription rule as SubscriptionGuard, so UI and API never disagree.
+   * Billing support stays reachable even when locked out, mirroring the guard's
+   * BILLING escape hatch.
+   */
+  async getSubscriptionStatus(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true,
+        company: {
+          select: {
+            status: true,
+            paymentVerified: true,
+            trialEndsAt: true,
+            gracePeriodEndsAt: true,
+          },
+        },
+      },
+    });
+
+    // Admins are never gated (matches SubscriptionGuard).
+    if (user?.role === 'ADMIN') {
+      return {
+        allowed: true,
+        inGrace: false,
+        status: null,
+        message: null,
+        gracePeriodEndsAt: null,
+        billingSupportAllowed: true,
+      };
+    }
+
+    const ent = evaluateSubscription(user?.company ?? null);
+    return {
+      allowed: ent.allowed,
+      inGrace: ent.inGrace,
+      status: ent.status,
+      message: ent.message,
+      gracePeriodEndsAt: ent.gracePeriodEndsAt,
+      // Billing/payment support is always reachable, even on a lapsed plan.
+      billingSupportAllowed: true,
+    };
+  }
 
   async getMe(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -245,6 +293,7 @@ export class UserService {
             status: company.status,
             nextBilling: company.nextBilling,
             trialEndsAt: company.trialEndsAt,
+            gracePeriodEndsAt: company.gracePeriodEndsAt,
             paymentVerified: company.paymentVerified,
             subscriptionType: company.subscriptionType,
           }

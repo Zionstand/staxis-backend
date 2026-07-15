@@ -13,7 +13,11 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { SelectPlansDto } from './dto/select-plans.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 
+// Onboarding happens before any payment — the company is created as ACTIVE but
+// unpaid, so the subscription gate must never block these routes.
+@SkipSubscriptionCheck()
 @UseGuards(JwtAuthGuard)
 @Controller('onboarding')
 export class OnboardingController {

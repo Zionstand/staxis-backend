@@ -52,12 +52,15 @@ model User {
   createdTickets   Ticket[]        @relation("CreatedByTickets")
   assignedTickets  Ticket[]        @relation("AssignedTickets")
   notifications Notification[]
+  pushTokens    PushToken[]
   ticketMessages   TicketMessage[] @relation("SentMessages")
 
   admin                      Admin?
   sentBroadcasts             Broadcast[]      @relation("SentBroadcasts")
   posts                      Post[]           @relation("AuthoredPosts")
   companyManagerAssignments  CompanyManager[] @relation("CompanyManagerAssignments")
+  serviceRequests            ServiceRequest[]
+  serviceOrders              ServiceOrder[]
 }
 
 model Admin {
@@ -124,6 +127,8 @@ model Company {
   notifications Notification[]
   invoices     Invoice[]
   managers     CompanyManager[]
+  serviceRequests ServiceRequest[]
+  serviceOrders   ServiceOrder[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 }
@@ -323,7 +328,8 @@ model SeoPage {
   updatedAt     DateTime @updatedAt
 }
 
-// Invoices — generated on each successful payment
+// Invoices — subscription invoices are generated on successful payment; On-Demand
+// invoices are issued (DRAFT/SENT) before payment and flipped to PAID afterwards.
 model Invoice {
   id            String   @id @default(uuid())
   invoiceNumber Int      @unique @default(autoincrement())
@@ -338,6 +344,14 @@ model Invoice {
   paidAt        DateTime @default(now())
   nextBilling   DateTime?
   createdAt     DateTime @default(now())
+
+  // On-Demand / add-on services
+  kind             String         @default("subscription") // "subscription" | "on_demand"
+  status           InvoiceStatus  @default(PAID)
+  dueAt            DateTime?
+  lineItems        Json?          // snapshot of billed line items
+  serviceRequestId String?
+  serviceRequest   ServiceRequest? @relation(fields: [serviceRequestId], references: [id])
 }
 
 // 4. Billing History (Logic for image_0707f7.png)
@@ -352,6 +366,200 @@ model Transaction {
 
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
+}
+
+// ─── STAXIS On-Demand & Add-On Services ──────────────────────────────────────
+
+enum ServicePricingType {
+  FIXED
+  HOURLY
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  VOID
+}
+
+// Quote-to-cash lifecycle for a single On-Demand engagement.
+enum ServiceRequestStatus {
+  REQUESTED // submitted by client/guest
+  SCOPING // admin reviewing scope
+  QUOTED // admin has sent a price
+  APPROVED // client accepted the quote
+  INVOICED // invoice issued, awaiting payment
+  PAID // payment confirmed
+  IN_PROGRESS // work underway
+  DELIVERED // work handed over
+  CLOSED // engagement complete
+  DECLINED // admin declined
+  CANCELLED // client cancelled
+}
+
+// Admin-managed rate-card category (the 5 hourly service categories).
+model ServiceCategory {
+  id          String        @id @default(uuid())
+  name        String
+  slug        String        @unique
+  description String?
+  hourlyRate  Float // naira per hour for open-scope work
+  order       Int           @default(0)
+  isActive    Boolean       @default(true)
+  tasks       ServiceTask[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+// A catalogue item — fixed-price task, or an hourly-billed service.
+model ServiceTask {
+  id          String             @id @default(uuid())
+  categoryId  String
+  category    ServiceCategory    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  pricingType ServicePricingType @default(FIXED)
+  fixedPrice  Float? // set when pricingType = FIXED
+  unit        String? // e.g. "per user", "per domain"
+  order       Int                @default(0)
+  isActive    Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
+
+// A single On-Demand engagement. Requester is a logged-in account OR a guest lead
+// (contact captured inline); guests act via the tokenised public link.
+model ServiceRequest {
+  id            String               @id @default(uuid())
+  requestNumber Int                  @unique @default(autoincrement())
+  status        ServiceRequestStatus @default(REQUESTED)
+
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+
+  // Guest lead contact (used until the account is provisioned on approval)
+  guestName    String?
+  guestEmail   String?
+  guestPhone   String?
+  guestCompany String?
+
+  // Guest magic-link token to view / approve / pay without an account
+  publicToken String @unique @default(uuid())
+
+  // What was requested
+  summary    String
+  details    String? @db.Text
+  afterHours Boolean @default(false)
+
+  // Scope & quote (set by admin)
+  scopeNotes     String?             @db.Text
+  pricingBasis   ServicePricingType?
+  estimatedHours Float?
+  quotedAmount   Float?
+  quotedAt       DateTime?
+  approvedAt     DateTime?
+  deliveredAt    DateTime?
+
+  items    ServiceRequestItem[]
+  events   ServiceRequestEvent[]
+  invoices Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([status])
+}
+
+// Frozen price snapshot of a quoted line (task or custom).
+model ServiceRequestItem {
+  id        String         @id @default(uuid())
+  requestId String
+  request   ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  taskId    String? // source catalogue task, if any
+  name      String // snapshot of the task name / custom description
+  unitPrice Float
+  quantity  Int            @default(1)
+  lineTotal Float
+  createdAt DateTime       @default(now())
+}
+
+// Immutable status-transition history for audit.
+model ServiceRequestEvent {
+  id        String               @id @default(uuid())
+  requestId String
+  request   ServiceRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  status    ServiceRequestStatus
+  note      String?
+  actorId   String? // admin/user who caused the transition
+  createdAt DateTime             @default(now())
+}
+
+// ─── Storefront orders (direct purchase of fixed-price services) ─────────────
+
+enum ServiceOrderStatus {
+  PENDING_PAYMENT
+  PAID
+  IN_PROGRESS
+  DELIVERED
+  CLOSED
+  CANCELLED
+}
+
+// A cart of fixed-price services bought directly and paid via Paystack.
+model ServiceOrder {
+  id          String             @id @default(uuid())
+  orderNumber Int                @unique @default(autoincrement())
+  status      ServiceOrderStatus @default(PENDING_PAYMENT)
+
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+
+  // Guest buyer (Phase C) — contact kept until the account is provisioned.
+  guestName    String?
+  guestEmail   String?
+  guestPhone   String?
+  guestCompany String?
+  publicToken  String  @unique @default(uuid())
+
+  total       Float // server-computed from the catalogue at checkout
+  paystackRef String?   @unique
+  paidAt      DateTime?
+
+  items  ServiceOrderItem[]
+  events ServiceOrderEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([status])
+}
+
+model ServiceOrderItem {
+  id        String       @id @default(uuid())
+  orderId   String
+  order     ServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  taskId    String? // source catalogue service, if any
+  name      String // frozen snapshot of the service name
+  unitPrice Float
+  quantity  Int          @default(1)
+  lineTotal Float
+  createdAt DateTime     @default(now())
+}
+
+model ServiceOrderEvent {
+  id        String             @id @default(uuid())
+  orderId   String
+  order     ServiceOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    ServiceOrderStatus
+  note      String?
+  actorId   String?
+  createdAt DateTime           @default(now())
 }
 
 // Blog Posts
@@ -523,6 +731,20 @@ model Notification {
   @@index([userId, isRead])
   @@index([companyId, isRead])
   @@index([createdAt]) // for the 90-day cleanup cron job
+}
+
+// Expo push token for a user's device. One user may have several (multiple
+// devices); a token is globally unique and re-registered on each app launch.
+model PushToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  platform  String? // 'ios' | 'android'
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 enum NotificationType {
