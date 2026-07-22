@@ -460,11 +460,16 @@ export class AuthService {
 
     // Step 3 — confirm the token matches what we stored (plain-text)
     if (user.refreshToken !== refreshToken) {
-      // Possible refresh-token-reuse attack: revoke all tokens for this user
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { refreshToken: null },
-      });
+      // This token has already been rotated away (either genuine reuse, or —
+      // far more commonly — a benign race: the same user has two tabs open,
+      // both access tokens expired around the same moment, and the other tab
+      // already refreshed a few milliseconds earlier, replacing the stored
+      // token with a newer one. We used to wipe `refreshToken` to null here
+      // as "revoke all sessions", but that punished the second tab's request
+      // by nuking the OTHER (perfectly valid, already-rotated) session too —
+      // logging the user out everywhere until they cleared cookies, even
+      // though nothing was actually wrong. Just fail this one request; the
+      // session that holds the current token keeps working.
       return null;
     }
 
