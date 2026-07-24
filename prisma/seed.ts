@@ -257,7 +257,14 @@ const serviceCatalogue: {
   hourlyRate: number;
   description: string;
   order: number;
-  tasks: { name: string; fixedPrice: number; unit?: string; order: number }[];
+  tasks: {
+    name: string;
+    fixedPrice: number;
+    unit?: string;
+    order: number;
+    description?: string;
+    meta?: string[];
+  }[];
 }[] = [
   {
     name: 'Standard Support',
@@ -291,6 +298,47 @@ const serviceCatalogue: {
       { name: 'Web Application Firewall (WAF) initial configuration', fixedPrice: 35000, order: 13 },
       { name: 'Site speed & performance audit with recommendations', fixedPrice: 40000, order: 14 },
       { name: 'Monthly backup setup & verification (one-time)', fixedPrice: 22000, order: 15 },
+      // Fixed-scope projects — these are what the public /on-demand catalog sells.
+      {
+        name: 'Microsoft 365 tenant setup and hardening',
+        fixedPrice: 150000,
+        order: 20,
+        description:
+          'New tenant configured to security baseline. Users provisioned, MFA enforced, email security (SPF/DKIM/DMARC), backup enabled, admin roles right-sized.',
+        meta: ['2 to 3 weeks', '18 deliverables'],
+      },
+      {
+        name: 'Email migration with SPF/DKIM/DMARC baseline',
+        fixedPrice: 180000,
+        order: 21,
+        description:
+          'Move email between platforms (Google, Microsoft, cPanel, Zoho) without downtime. Historical mail preserved. Deliverability configured properly.',
+        meta: ['2 to 4 weeks', 'Zero downtime'],
+      },
+      {
+        name: 'Cybersecurity health check',
+        fixedPrice: 180000,
+        order: 22,
+        description:
+          'Full posture assessment: endpoints, email, cloud, users. Threat exposure report with prioritised remediation roadmap and effort estimates.',
+        meta: ['2 weeks', 'Written report'],
+      },
+      {
+        name: 'SharePoint, Teams, and SSO setup',
+        fixedPrice: 200000,
+        order: 23,
+        description:
+          'Site architecture, permissions model, external sharing rules, SSO with your identity provider. Turnkey collaboration for teams under 100.',
+        meta: ['2 to 3 weeks', 'Turnkey'],
+      },
+      {
+        name: 'Website performance audit and tuning',
+        fixedPrice: 120000,
+        order: 24,
+        description:
+          'Core Web Vitals, speed, security, SEO fundamentals. Written report plus 20 hours of tuning to implement the priority fixes.',
+        meta: ['1 to 2 weeks', 'Report + implementation'],
+      },
     ],
   },
   {
@@ -306,6 +354,14 @@ const serviceCatalogue: {
       { name: 'One-time data audit & quality assessment report', fixedPrice: 50000, order: 3 },
       { name: 'Custom KPI framework design (document only)', fixedPrice: 45000, order: 4 },
       { name: 'Monthly intelligence report (one month, no subscription)', fixedPrice: 65000, order: 5 },
+      {
+        name: 'Analytics dashboard build',
+        fixedPrice: 250000,
+        order: 20,
+        description:
+          'Executive dashboard from your existing data sources: sales, marketing, finance, ops. Up to 5 report pages. Tool chosen to fit your stack.',
+        meta: ['3 to 4 weeks', 'Tool-agnostic'],
+      },
     ],
   },
   {
@@ -322,6 +378,14 @@ const serviceCatalogue: {
       { name: 'CRM integration (single platform connection)', fixedPrice: 60000, order: 4 },
       { name: 'Automated lead capture & routing workflow', fixedPrice: 70000, order: 5 },
       { name: 'AI output quality audit & optimisation report', fixedPrice: 40000, order: 6 },
+      {
+        name: 'AI-for-SMEs workshop (half day)',
+        fixedPrice: 300000,
+        order: 20,
+        description:
+          'On-site or remote workshop for your team. Live tools, real prompts, department-specific playbooks. They leave using AI on Monday morning.',
+        meta: ['Half-day', 'Team of up to 20'],
+      },
     ],
   },
   {
@@ -331,7 +395,40 @@ const serviceCatalogue: {
     description:
       'IT strategy sessions, digital operations audits, architecture planning, technology roadmap reviews, advisory calls.',
     order: 5,
-    tasks: [],
+    tasks: [
+      {
+        name: 'NDPR compliance audit and gap analysis',
+        fixedPrice: 250000,
+        order: 20,
+        description:
+          'Assessment against Nigeria Data Protection Act 2023. Gap register, prioritised remediation plan, template policies. Ready for NDPB inquiry.',
+        meta: ['3 to 4 weeks', 'Regulator-ready'],
+      },
+      {
+        name: 'Vendor security questionnaire response',
+        fixedPrice: 150000,
+        order: 21,
+        description:
+          'Enterprise client asking you to answer a 150-question security questionnaire. We answer it properly, with policy references, so you close the deal.',
+        meta: ['1 to 2 weeks', 'Close the deal'],
+      },
+      {
+        name: 'Business systems audit and 12-month IT roadmap',
+        fixedPrice: 300000,
+        order: 22,
+        description:
+          'End-to-end review of tools, spend, security, data flow. You get a clear map of what to keep, drop, add, and consolidate, sequenced across a year.',
+        meta: ['3 to 4 weeks', 'Board-ready'],
+      },
+      {
+        name: 'vCIO strategy sprint (5 days)',
+        fixedPrice: 450000,
+        order: 23,
+        description:
+          'A senior technology advisor embedded with your leadership for a week. Board-ready output: strategy, budget, roadmap, org design.',
+        meta: ['5 days on-site', '2 weeks follow-up'],
+      },
+    ],
   },
 ];
 
@@ -346,8 +443,10 @@ async function seedServices() {
         tasks: {
           create: tasks.map((t) => ({
             name: t.name,
+            description: t.description ?? null,
             fixedPrice: t.fixedPrice,
             unit: t.unit ?? null,
+            meta: t.meta ?? [],
             order: t.order,
             pricingType: 'FIXED',
           })),

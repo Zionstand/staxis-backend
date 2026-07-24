@@ -8,6 +8,9 @@ export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
+    // Prisma 7 reads the seed command from here. The legacy `"prisma": { "seed": … }`
+    // block in package.json is ignored, so this is the only live definition.
+    seed: "ts-node -r tsconfig-paths/register prisma/seed.ts",
   },
   datasource: {
     url: process.env["DATABASE_URL"],

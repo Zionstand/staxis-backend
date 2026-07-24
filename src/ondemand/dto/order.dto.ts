@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
@@ -27,6 +28,24 @@ export class CreateOrderDto {
   @ValidateNested({ each: true })
   @Type(() => OrderItemInput)
   items: OrderItemInput[];
+
+  // Guest buyer contact — required for unauthenticated checkout, ignored when a
+  // session is present. Enforced in the service, not here, so one DTO serves both.
+  @IsOptional()
+  @IsString()
+  guestName?: string;
+
+  @IsOptional()
+  @IsEmail()
+  guestEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  guestPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  guestCompany?: string;
 }
 
 export class PayOrderDto {

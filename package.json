@@ -21,9 +21,6 @@
     "postinstall": "prisma generate",
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"
   },
-  "prisma": {
-    "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"
-  },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.998.0",
     "@neondatabase/serverless": "^1.0.2",

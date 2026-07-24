@@ -352,6 +352,8 @@ model Invoice {
   lineItems        Json?          // snapshot of billed line items
   serviceRequestId String?
   serviceRequest   ServiceRequest? @relation(fields: [serviceRequestId], references: [id])
+  serviceOrderId   String?
+  serviceOrder     ServiceOrder?   @relation(fields: [serviceOrderId], references: [id])
 }
 
 // 4. Billing History (Logic for image_0707f7.png)
@@ -421,6 +423,7 @@ model ServiceTask {
   pricingType ServicePricingType @default(FIXED)
   fixedPrice  Float? // set when pricingType = FIXED
   unit        String? // e.g. "per user", "per domain"
+  meta        String[] // short marketing chips, e.g. ["2 to 3 weeks", "18 deliverables"]
   order       Int                @default(0)
   isActive    Boolean            @default(true)
   createdAt   DateTime           @default(now())
@@ -530,8 +533,9 @@ model ServiceOrder {
   paystackRef String?   @unique
   paidAt      DateTime?
 
-  items  ServiceOrderItem[]
-  events ServiceOrderEvent[]
+  items    ServiceOrderItem[]
+  events   ServiceOrderEvent[]
+  invoices Invoice[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -584,12 +588,19 @@ model Post {
 
 model AuditQuestion {
   id        String      @id @default(uuid())
+  // Stable slug so a front-end can map its own step to a question without hardcoding UUIDs.
+  key       String?     @unique
   text      String      @db.Text
+  helpText  String?     @db.Text
   riskLevel RiskLevel   @default(MEDIUM)
   order     Int         @default(0)
   isActive  Boolean     @default(true)
+  // Option scores are gap points: higher means more exposure, less active management.
+  isMultiSelect Boolean @default(false)
   trackId   String
   track     Track       @relation(fields: [trackId], references: [id])
+  // Additional tracks this question also scores into (e.g. security spans IT and infrastructure).
+  extraTrackIds String[] @default([])
   options   AuditOption[]
   answers   AuditAnswer[]
   createdAt DateTime    @default(now())
@@ -599,7 +610,12 @@ model AuditQuestion {
 model AuditOption {
   id         String        @id @default(uuid())
   text       String
+  helpText   String?
+  // Gap points awarded when this option is selected.
   score      Int           @default(0)
+  // Plan tier this answer implies, kept separate from score so "we track nothing"
+  // can be maximum gap while still routing to the entry-tier plan.
+  tier       Int           @default(1)
   order      Int           @default(0)
   questionId String
   question   AuditQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
@@ -620,6 +636,8 @@ model AuditSubmission {
   industry       String?
   platform       String?
   painPoint      String?
+  budgetBand     String?
+  source         String?              @default("full-audit")
   // Follow-up
   followUpStatus FollowUpStatus       @default(NEW)
   followUpNotes  String?              @db.Text
@@ -686,6 +704,33 @@ enum FollowUpStatus {
   DEMO_BOOKED
   CONVERTED
   NOT_INTERESTED
+}
+
+// Lifecycle of a contact-form message in the admin inbox.
+enum ContactStatus {
+  NEW
+  READ
+  REPLIED
+  ARCHIVED
+}
+
+// A message from the public "Contact us" form. No account required — it's a lead
+// capture, kept for posterity and worked from the admin inbox.
+model ContactMessage {
+  id        String        @id @default(uuid())
+  name      String
+  email     String
+  company   String?
+  message   String        @db.Text
+  status    ContactStatus @default(NEW)
+  // Light audit trail — who handled it and any internal note.
+  handledById String?
+  adminNote   String?     @db.Text
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
 }
 
 // Broadcast emails sent by admin to users
@@ -776,6 +821,9 @@ enum NotificationType {
   // Audit
   AUDIT_SUBMITTED
   AUDIT_RECOMMENDATIONS_READY
+
+  // Contact form
+  CONTACT_MESSAGE_RECEIVED
 }
 
 enum RecipientType {

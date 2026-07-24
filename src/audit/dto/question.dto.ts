@@ -16,9 +16,19 @@ export class CreateOptionDto {
   @IsString()
   text: string;
 
+  @IsOptional()
+  @IsString()
+  helpText?: string;
+
+  // Gap points: higher means more exposure, less active management.
   @IsInt()
   @Min(0)
   score: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  tier?: number;
 
   @IsOptional()
   @IsInt()
@@ -31,9 +41,18 @@ export class UpdateOptionDto {
   text?: string;
 
   @IsOptional()
+  @IsString()
+  helpText?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   score?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  tier?: number;
 
   @IsOptional()
   @IsInt()
@@ -44,8 +63,25 @@ export class CreateQuestionDto {
   @IsString()
   text: string;
 
+  @IsOptional()
+  @IsString()
+  key?: string;
+
+  @IsOptional()
+  @IsString()
+  helpText?: string;
+
   @IsUUID()
   trackId: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  extraTrackIds?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  isMultiSelect?: boolean;
 
   @IsOptional()
   @IsEnum(RiskLevel)
@@ -72,8 +108,25 @@ export class UpdateQuestionDto {
   text?: string;
 
   @IsOptional()
+  @IsString()
+  key?: string;
+
+  @IsOptional()
+  @IsString()
+  helpText?: string;
+
+  @IsOptional()
   @IsUUID()
   trackId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  extraTrackIds?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  isMultiSelect?: boolean;
 
   @IsOptional()
   @IsEnum(RiskLevel)

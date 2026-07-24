@@ -40,6 +40,18 @@ export class AuditService {
       },
     });
 
+    // A question can score into tracks other than the one it is displayed under,
+    // so each track's ceiling has to be summed across every question, not just its own.
+    const maxByTrack = new Map<string, number>();
+    for (const t of tracks) {
+      for (const q of t.auditQuestions) {
+        const max = this.maxGapFor(q);
+        for (const trackId of [q.trackId, ...q.extraTrackIds]) {
+          maxByTrack.set(trackId, (maxByTrack.get(trackId) ?? 0) + max);
+        }
+      }
+    }
+
     return tracks
       .filter((t) => t.auditQuestions.length > 0)
       .map((t) => ({
@@ -50,24 +62,46 @@ export class AuditService {
         subtitle: t.subtitle,
         questions: t.auditQuestions.map((q) => ({
           id: q.id,
+          key: q.key,
           text: q.text,
+          helpText: q.helpText,
           riskLevel: q.riskLevel,
+          isMultiSelect: q.isMultiSelect,
+          extraTrackIds: q.extraTrackIds,
           options: q.options.map((o) => ({
             id: o.id,
             text: o.text,
+            helpText: o.helpText,
             score: o.score,
+            tier: o.tier,
           })),
         })),
-        maxScore: t.auditQuestions.reduce((sum, q) => {
-          const best = Math.max(...q.options.map((o) => o.score), 0);
-          return sum + best;
-        }, 0),
+        maxScore: maxByTrack.get(t.id) ?? 0,
       }));
+  }
+
+  /**
+   * Worst-case gap points for a question. A multi-select can accumulate every
+   * option at once, so its ceiling is the sum rather than the highest option.
+   */
+  private maxGapFor(q: {
+    isMultiSelect: boolean;
+    options: { score: number }[];
+  }): number {
+    return q.isMultiSelect
+      ? q.options.reduce((sum, o) => sum + Math.max(o.score, 0), 0)
+      : Math.max(...q.options.map((o) => o.score), 0);
   }
 
   async submitAudit(dto: SubmitAuditDto) {
     // Load all referenced questions + options in one query
-    const questionIds = dto.answers.map((a) => a.questionId);
+    const questionIds = [...new Set(dto.answers.map((a) => a.questionId))];
+    if (questionIds.length !== dto.answers.length) {
+      throw new BadRequestException(
+        'Each question must appear at most once — send multi-select answers as a single entry with several optionIds',
+      );
+    }
+
     const questions = await this.prisma.auditQuestion.findMany({
       where: { id: { in: questionIds } },
       include: { options: true, track: true },
@@ -77,39 +111,55 @@ export class AuditService {
       throw new BadRequestException('One or more question IDs are invalid');
     }
 
-    // Build answer map: questionId → { option, score }
-    const answerMap = new Map<string, { optionId: string; score: number }>();
+    // Build answer map: questionId → selected options
+    const answerMap = new Map<string, { optionId: string; score: number }[]>();
     for (const answer of dto.answers) {
-      const question = questions.find((q) => q.id === answer.questionId);
-      const option = question?.options.find((o) => o.id === answer.optionId);
-      if (!option)
+      const question = questions.find((q) => q.id === answer.questionId)!;
+      const optionIds = [...new Set(answer.optionIds)];
+
+      if (!question.isMultiSelect && optionIds.length > 1) {
         throw new BadRequestException(
-          `Invalid option for question ${answer.questionId}`,
+          `Question ${question.id} accepts a single option`,
         );
-      answerMap.set(answer.questionId, {
-        optionId: answer.optionId,
-        score: option.score,
+      }
+
+      const selected = optionIds.map((optionId) => {
+        const option = question.options.find((o) => o.id === optionId);
+        if (!option)
+          throw new BadRequestException(
+            `Invalid option for question ${answer.questionId}`,
+          );
+        return { optionId, score: option.score };
       });
+
+      answerMap.set(answer.questionId, selected);
     }
 
-    // Calculate per-track scores
+    // Calculate per-track gap scores. A question can score into more than one
+    // track — security exposure counts against both IT and infrastructure.
     const trackScores = new Map<
       string,
       { earned: number; max: number; trackId: string }
     >();
     for (const q of questions) {
-      const existing = trackScores.get(q.trackId) ?? {
-        earned: 0,
-        max: 0,
-        trackId: q.trackId,
-      };
-      const best = Math.max(...q.options.map((o) => o.score), 0);
-      const earned = answerMap.get(q.id)?.score ?? 0;
-      trackScores.set(q.trackId, {
-        earned: existing.earned + earned,
-        max: existing.max + best,
-        trackId: q.trackId,
-      });
+      const earned = (answerMap.get(q.id) ?? []).reduce(
+        (sum, s) => sum + s.score,
+        0,
+      );
+      const max = this.maxGapFor(q);
+
+      for (const trackId of [q.trackId, ...q.extraTrackIds]) {
+        const existing = trackScores.get(trackId) ?? {
+          earned: 0,
+          max: 0,
+          trackId,
+        };
+        trackScores.set(trackId, {
+          earned: existing.earned + earned,
+          max: existing.max + max,
+          trackId,
+        });
+      }
     }
 
     const totalEarned = [...trackScores.values()].reduce(
@@ -162,14 +212,19 @@ export class AuditService {
         industry: dto.industry,
         platform: dto.platform,
         painPoint: dto.painPoint,
+        budgetBand: dto.budgetBand,
+        source: dto.source ?? 'full-audit',
         totalScore: totalEarned,
         maxScore: totalMax,
         answers: {
-          create: dto.answers.map((a) => ({
-            questionId: a.questionId,
-            optionId: a.optionId,
-            scoreSnapshot: answerMap.get(a.questionId)?.score ?? 0,
-          })),
+          // A multi-select question produces one row per selected option.
+          create: dto.answers.flatMap((a) =>
+            (answerMap.get(a.questionId) ?? []).map((s) => ({
+              questionId: a.questionId,
+              optionId: s.optionId,
+              scoreSnapshot: s.score,
+            })),
+          ),
         },
         recommendations: {
           create: recommendations.map((r) => ({
@@ -277,12 +332,13 @@ export class AuditService {
         ? Math.round((submission.totalScore / submission.maxScore) * 100)
         : 0;
 
+    // scorePct is a gap score: higher means more exposure, less active management.
     const band =
-      scorePct <= 39
+      scorePct >= 70
         ? { label: 'Critical — Immediate Action Required', color: '#dc2626' }
-        : scorePct <= 59
+        : scorePct >= 50
           ? { label: 'At Risk — Significant Gaps Present', color: '#d97706' }
-          : scorePct <= 79
+          : scorePct >= 25
             ? {
                 label: 'Developing — Foundational Gaps Remain',
                 color: '#2563eb',
@@ -325,6 +381,7 @@ export class AuditService {
           <td style="padding:32px 40px 24px;text-align:center;border-bottom:1px solid #f1f5f9;">
             <p style="margin:0 0 8px;color:#64748b;font-size:13px;">Hi ${submission.name},</p>
             <div style="font-size:64px;font-weight:800;color:#0d0203;line-height:1;">${scorePct}<span style="font-size:28px;color:#94a3b8;">%</span></div>
+            <p style="margin:6px 0 0;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:1px;">Overall gap score — lower is better</p>
             <div style="display:inline-block;margin-top:12px;padding:6px 16px;border-radius:100px;background:${band.color}20;color:${band.color};font-size:13px;font-weight:700;border:1px solid ${band.color}40;">
               ${band.label}
             </div>
@@ -380,7 +437,7 @@ export class AuditService {
     await this.mail.sendMail({
       toEmail: submission.email,
       toName: submission.name,
-      subject: `Your STAXIS Business Audit Results — ${scorePct}% Score`,
+      subject: `Your STAXIS Business Audit Results — ${scorePct}% Gap Score`,
       html,
     });
   }
