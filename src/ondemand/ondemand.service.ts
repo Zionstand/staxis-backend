@@ -22,6 +22,11 @@ import {
   BillingContact,
   OndemandBillingService,
 } from './ondemand-billing.service';
+import { NotificationService } from 'src/notification/notification.service';
+import {
+  NotificationType,
+  RecipientType,
+} from 'src/notification/enums/notification-type.enum';
 
 const orderInclude = {
   items: { orderBy: { createdAt: 'asc' as const } },
@@ -72,6 +77,7 @@ export class OndemandService {
   constructor(
     private prisma: PrismaService,
     private billing: OndemandBillingService,
+    private notifications: NotificationService,
   ) {}
 
   // ─── Catalogue ─────────────────────────────────────────────────────────────
@@ -373,6 +379,57 @@ export class OndemandService {
     } catch (err) {
       this.logger.error(
         `Receipting failed for paid request ${request.id} (${reference}): ${String(err)}`,
+      );
+    }
+
+    // Independent of receipting: tell the team a paid quote is ready to fulfil.
+    try {
+      await this.billing.sendAdminAlert({
+        kind: 'order',
+        reference: `Request #${request.requestNumber}`,
+        contactName: contact.name || contact.email,
+        contactEmail: contact.email,
+        contactPhone: contact.phone,
+        companyName: contact.companyName,
+        lines,
+        total: due,
+        adminUrl: `${this.billing.frontendUrl}/a/requests/${request.id}`,
+      });
+    } catch (err) {
+      this.logger.error(
+        `Admin alert failed for paid request ${request.id}: ${String(err)}`,
+      );
+    }
+
+    // In-app notification for the buyer's account. Best-effort — the payment is
+    // already recorded and must not depend on this.
+    try {
+      await this.notifications.create({
+        type: NotificationType.ORDER_PAID,
+        title: 'On-Demand order confirmed',
+        message: `Your payment of ₦${due.toLocaleString('en-NG')} for request #${request.requestNumber} was confirmed. We'll begin work shortly.`,
+        userId: account.userId,
+        companyId: account.companyId,
+        metadata: { requestId: request.id, requestNumber: request.requestNumber },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Notification failed for paid request ${request.id}: ${String(err)}`,
+      );
+    }
+
+    // In-app bell for the team, alongside the admin email above.
+    try {
+      await this.notifyAdminsPaid({
+        kind: 'request',
+        entityId: request.id,
+        number: request.requestNumber,
+        total: due,
+        buyerName: contact.name || contact.email,
+      });
+    } catch (err) {
+      this.logger.error(
+        `Admin notification failed for paid request ${request.id}: ${String(err)}`,
       );
     }
 
@@ -845,6 +902,38 @@ export class OndemandService {
       );
     }
 
+    // Drop an in-app notification for the buyer's account. Best-effort — the
+    // payment is already recorded and must not depend on this.
+    try {
+      await this.notifications.create({
+        type: NotificationType.ORDER_PAID,
+        title: 'On-Demand order confirmed',
+        message: `Your payment of ₦${order.total.toLocaleString('en-NG')} for order #${order.orderNumber} was confirmed. We'll begin work shortly.`,
+        userId: account.userId,
+        companyId: account.companyId,
+        metadata: { orderId: order.id, orderNumber: order.orderNumber },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Notification failed for paid order ${order.id}: ${String(err)}`,
+      );
+    }
+
+    // In-app bell for the team, alongside the admin email above.
+    try {
+      await this.notifyAdminsPaid({
+        kind: 'order',
+        entityId: order.id,
+        number: order.orderNumber,
+        total: order.total,
+        buyerName: contact.name || contact.email,
+      });
+    } catch (err) {
+      this.logger.error(
+        `Admin notification failed for paid order ${order.id}: ${String(err)}`,
+      );
+    }
+
     return updated;
   }
 
@@ -874,6 +963,45 @@ export class OndemandService {
       phone: entity.guestPhone,
       companyName: entity.guestCompany,
     };
+  }
+
+  /**
+   * Drop an in-app notification into every admin's bell when an On-Demand job is
+   * paid. Per-admin rows (userId set) so each surfaces in their own bell and
+   * unread count, mirroring how contact-form notifications fan out. Best-effort
+   * and awaited by callers inside their own try/catch — never blocks payment.
+   */
+  private async notifyAdminsPaid(args: {
+    kind: 'order' | 'request';
+    entityId: string;
+    number: number;
+    total: number;
+    buyerName: string;
+  }) {
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'ADMIN', isDeleted: false },
+      select: { id: true },
+    });
+    if (admins.length === 0) return;
+
+    const label = args.kind === 'order' ? `order #${args.number}` : `request #${args.number}`;
+    const metadata =
+      args.kind === 'order'
+        ? { orderId: args.entityId, orderNumber: args.number }
+        : { requestId: args.entityId, requestNumber: args.number };
+
+    await Promise.all(
+      admins.map((a) =>
+        this.notifications.create({
+          type: NotificationType.ORDER_PAID,
+          title: 'New paid On-Demand order',
+          message: `${args.buyerName} paid ₦${args.total.toLocaleString('en-NG')} for ${label}.`,
+          userId: a.id,
+          recipientType: RecipientType.ADMIN,
+          metadata,
+        }),
+      ),
+    );
   }
 
   // Admin
