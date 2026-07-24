@@ -101,8 +101,9 @@ export const ServiceReceiptEmail = ({
                 </table>
 
                 <p style="margin:24px 0 0 0;font-size:13px;color:#64748b;line-height:1.7;">
-                  Payment reference <span style="font-family:monospace;">${reference}</span>. Keep this link — it's how you check progress:<br />
-                  <a href="${trackUrl}" style="color:#e11d48;word-break:break-all;">${trackUrl}</a>
+                  Payment reference <span style="font-family:monospace;">${reference}</span>.
+                  // Keep this link — it's how you check progress:<br />
+                  // <a href="${trackUrl}" style="color:#e11d48;word-break:break-all;">${trackUrl}</a>
                 </p>
               </td>
             </tr>

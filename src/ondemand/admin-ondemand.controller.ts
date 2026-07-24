@@ -29,6 +29,16 @@ import { TransitionOrderDto } from './dto/order.dto';
 export class AdminOndemandController {
   constructor(private readonly ondemand: OndemandService) {}
 
+  /**
+   * Sidebar badge counts: quotes and orders with staff owing the next move.
+   * Declared before the `requests`/`orders` routes so it reads as the cheap,
+   * frequently-polled endpoint it is.
+   */
+  @Get('attention')
+  attention() {
+    return this.ondemand.adminAttentionCounts();
+  }
+
   @Get('requests')
   list(@Query('status') status?: ServiceRequestStatus) {
     return this.ondemand.adminList(status);

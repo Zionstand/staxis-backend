@@ -70,6 +70,34 @@ const requestInclude = {
   user: { select: { id: true, firstName: true, lastName: true, email: true } },
 };
 
+// ─── "Needs attention" state sets ────────────────────────────────────────────
+// Which side of the desk the next move sits on. These drive the sidebar badges,
+// so a state only counts when someone has to *act* — not merely when work is
+// open. SCOPING and IN_PROGRESS mean a human already picked the job up, so they
+// are deliberately excluded from the staff counts.
+
+// Staff owe the next move: a new lead to quote, an approved quote to invoice,
+// and a settled invoice whose work has not been started.
+const ADMIN_ATTENTION_REQUESTS: ServiceRequestStatus[] = [
+  ServiceRequestStatus.REQUESTED,
+  ServiceRequestStatus.APPROVED,
+  ServiceRequestStatus.PAID,
+];
+
+// A paid order is unfulfilled until an admin moves it to IN_PROGRESS.
+// PENDING_PAYMENT waits on the customer, so it is the customer's badge, not ours.
+const ADMIN_ATTENTION_ORDERS: ServiceOrderStatus[] = [ServiceOrderStatus.PAID];
+
+// The customer owes the next move: a quote to approve, an invoice to settle.
+const CLIENT_ATTENTION_REQUESTS: ServiceRequestStatus[] = [
+  ServiceRequestStatus.QUOTED,
+  ServiceRequestStatus.INVOICED,
+];
+
+const CLIENT_ATTENTION_ORDERS: ServiceOrderStatus[] = [
+  ServiceOrderStatus.PENDING_PAYMENT,
+];
+
 @Injectable()
 export class OndemandService {
   private readonly logger = new Logger(OndemandService.name);
@@ -766,6 +794,33 @@ export class OndemandService {
     });
   }
 
+  /**
+   * Counts for the client sidebar badge — quotes awaiting their approval and
+   * invoices/orders awaiting their payment. Scoped exactly like getMyOrders:
+   * the user's own records plus anything owned by their company.
+   */
+  async myAttentionCounts(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+    const owned = {
+      OR: [
+        { userId },
+        ...(user?.companyId ? [{ companyId: user.companyId }] : []),
+      ],
+    };
+    const [requests, orders] = await Promise.all([
+      this.prisma.serviceRequest.count({
+        where: { ...owned, status: { in: CLIENT_ATTENTION_REQUESTS } },
+      }),
+      this.prisma.serviceOrder.count({
+        where: { ...owned, status: { in: CLIENT_ATTENTION_ORDERS } },
+      }),
+    ]);
+    return { requests, orders, total: requests + orders };
+  }
+
   async getMyOrder(userId: string, id: string) {
     const order = await this.prisma.serviceOrder.findUnique({
       where: { id },
@@ -1011,6 +1066,23 @@ export class OndemandService {
       orderBy: { createdAt: 'desc' },
       include: orderInclude,
     });
+  }
+
+  /**
+   * Counts for the staff sidebar badges — quotes and orders sitting unattended.
+   * Deliberately counts only; the sidebar polls this on every dashboard page, so
+   * it must never pull rows.
+   */
+  async adminAttentionCounts() {
+    const [requests, orders] = await Promise.all([
+      this.prisma.serviceRequest.count({
+        where: { status: { in: ADMIN_ATTENTION_REQUESTS } },
+      }),
+      this.prisma.serviceOrder.count({
+        where: { status: { in: ADMIN_ATTENTION_ORDERS } },
+      }),
+    ]);
+    return { requests, orders, total: requests + orders };
   }
 
   async adminGetOrder(id: string) {

@@ -68,8 +68,12 @@ export class NotificationService {
       if (userIds.length === 0) return;
 
       const data: Record<string, unknown> = { notificationId, type };
-      const ticketId = (input.metadata as { ticketId?: unknown } | undefined)?.ticketId;
-      if (typeof ticketId === 'string') data.ticketId = ticketId;
+      // Forward the id fields a client uses to deep-link on tap.
+      const meta = (input.metadata ?? undefined) as Record<string, unknown> | undefined;
+      for (const key of ['ticketId', 'orderId', 'requestId'] as const) {
+        const val = meta?.[key];
+        if (typeof val === 'string') data[key] = val;
+      }
 
       await this.push.sendToUsers(userIds, { title, body: message, data });
     } catch {

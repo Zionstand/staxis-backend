@@ -83,6 +83,10 @@ Otherwise it throws **402 Payment Required** with `subscriptionStatus` in the bo
 
 Cookie-first with a Bearer fallback. `JwtStrategy` extracts `accessToken` from an HTTP-only cookie, then falls back to `Authorization: Bearer` for the Expo/native app which can't rely on cookies. `auth.controller.ts` sets `accessToken` and `refreshToken` cookies; refresh tokens are bcrypt-hashed into `User.refreshToken` and rotated on use.
 
+**Auth cookies have exactly one scope, and it is `COOKIE_DOMAIN`.** A cookie's `Domain` is part of its identity, so `accessToken` on `.zionstand.com` and `accessToken` host-only on `api-staxis.zionstand.com` are two different cookies — the browser sends both, `cookie-parser` keeps only the first and drops the rest, and `clearCookie` can only delete the scope it names. Writers that disagree therefore produce a stale duplicate that permanently shadows freshly issued tokens and that the app is incapable of deleting: the user signs in, gets bounced back to `/auth`, and the only escape is clearing site data. The frontend's Google callback route (`app/api/auth/callback/google/route.ts`) reads the same `COOKIE_DOMAIN` — **both sides must agree**.
+
+Never call `res.cookie`/`res.clearCookie` for auth cookies directly. Go through the controller's `setAuthCookies` / `clearAuthCookies` helpers, which also purge `AuthService.getStaleCookieScopes()` so browsers still holding a mis-scoped duplicate self-heal on their next login instead of staying locked out.
+
 Guard order matters and is applied per-controller: `@UseGuards(JwtAuthGuard, SubscriptionGuard)` — `JwtAuthGuard` populates `req.user` first, which `SubscriptionGuard` then reads.
 
 Admin authorization has two layers: `AdminGuard` (`role === 'ADMIN'`) and `PositionGuard` + `@RequirePosition('SUPER_ADMIN', 'ADMIN')`, which reads `user.adminPosition` (`SUPER_ADMIN | ADMIN | MODERATOR`, from the `Admin` record and embedded in the JWT).
@@ -136,4 +140,4 @@ Cloudflare R2 via the AWS S3 SDK (`region: 'auto'`, R2 endpoint) for uploads; Ma
 
 ## Environment
 
-`.env` is gitignored; `.env.production` documents the full set. Required: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`, `FRONTEND_URL`, `PORT`, `NODE_ENV`, `PAYSTACK_SECRET_KEY`, `MAILJET_API_PUBLIC_KEY`, `MAILJET_API_PRIVATE_KEY`, `SENDER_EMAIL_ADDRESS`, `ADMIN_EMAIL_ADDRESS`, `SUPPORT_EMAIL_ADDRESS`, `SUPPORT_PHONE_NUMBER`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ACCESS_KEY_ID`, `CLOUDFLARE_SECRET_ACCESS_KEY`, `CLOUDFLARE_BUCKET_NAME`, `CLOUDFLARE_PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TURNSTILE_SECRET_KEY`, `MAKECOM_WEBHOOK_URL`.
+`.env` is gitignored; `.env.production` documents the full set. Required: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`, `FRONTEND_URL`, `COOKIE_DOMAIN` (auth cookie scope — must match the frontend's; see Auth), `PORT`, `NODE_ENV`, `PAYSTACK_SECRET_KEY`, `MAILJET_API_PUBLIC_KEY`, `MAILJET_API_PRIVATE_KEY`, `SENDER_EMAIL_ADDRESS`, `ADMIN_EMAIL_ADDRESS`, `SUPPORT_EMAIL_ADDRESS`, `SUPPORT_PHONE_NUMBER`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ACCESS_KEY_ID`, `CLOUDFLARE_SECRET_ACCESS_KEY`, `CLOUDFLARE_BUCKET_NAME`, `CLOUDFLARE_PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TURNSTILE_SECRET_KEY`, `MAKECOM_WEBHOOK_URL`.

@@ -30,6 +30,49 @@ export class AuthController {
     return !!secret && req.headers['x-app-secret'] === secret;
   }
 
+  // Every auth cookie write goes through here. Issuing a token without also
+  // purging the stale scopes leaves a same-named duplicate in the browser that
+  // shadows the token we just issued (see AuthService.getCookieOptions) — the
+  // user then looks logged out no matter how many times they sign in.
+  private setAuthCookies(
+    res: Response,
+    accessToken: string,
+    refreshToken: string,
+  ) {
+    this.clearStaleAuthCookies(res);
+
+    const cookieOptions = this.authService.getCookieOptions();
+    const sessionMs = this.authService.getSessionMs(); // 30 days
+
+    // The refresh token cookie lives for the full 30-day session. The access
+    // token cookie also gets a 30-day maxAge so the browser never drops it
+    // early — but the JWT inside expires in 15 min, triggering a silent refresh
+    // via the axios interceptor.
+    res.cookie('refreshToken', refreshToken, {
+      ...cookieOptions,
+      maxAge: sessionMs,
+    });
+
+    res.cookie('accessToken', accessToken, {
+      ...cookieOptions,
+      maxAge: sessionMs,
+    });
+  }
+
+  private clearStaleAuthCookies(res: Response) {
+    for (const scope of this.authService.getStaleCookieScopes()) {
+      res.clearCookie('refreshToken', scope);
+      res.clearCookie('accessToken', scope);
+    }
+  }
+
+  private clearAuthCookies(res: Response) {
+    const cookieOptions = this.authService.getCookieOptions();
+    res.clearCookie('refreshToken', cookieOptions);
+    res.clearCookie('accessToken', cookieOptions);
+    this.clearStaleAuthCookies(res);
+  }
+
   @UseGuards(LocalAuthGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -42,22 +85,7 @@ export class AuthController {
       req.user,
     );
 
-    const cookieOptions = this.authService.getCookieOptions();
-    const sessionMs = this.authService.getSessionMs(); // 30 days
-
-    // The refresh token cookie lives for the full 30-day session.
-    // The access token cookie also gets a 30-day maxAge so the browser never
-    // drops it early — but the JWT inside expires in 15 min, triggering a
-    // silent refresh via the axios interceptor.
-    res.cookie('refreshToken', refresh_token, {
-      ...cookieOptions,
-      maxAge: sessionMs,
-    });
-
-    res.cookie('accessToken', access_token, {
-      ...cookieOptions,
-      maxAge: sessionMs,
-    });
+    this.setAuthCookies(res, access_token, refresh_token);
 
     // Cookies handle auth for the web app; mobile/native clients can't use
     // them, so also return the tokens directly for storage in SecureStore.
@@ -83,18 +111,7 @@ export class AuthController {
     const { access_token, refresh_token, user } =
       await this.authService.register(registerUser);
 
-    const cookieOptions = this.authService.getCookieOptions();
-    const sessionMs = this.authService.getSessionMs();
-
-    res.cookie('refreshToken', refresh_token, {
-      ...cookieOptions,
-      maxAge: sessionMs,
-    });
-
-    res.cookie('accessToken', access_token, {
-      ...cookieOptions,
-      maxAge: sessionMs,
-    });
+    this.setAuthCookies(res, access_token, refresh_token);
 
     return res.json({
       user,
@@ -114,9 +131,7 @@ export class AuthController {
       await this.authService.logout(refreshToken);
     }
 
-    const cookieOptions = this.authService.getCookieOptions();
-    res.clearCookie('refreshToken', cookieOptions);
-    res.clearCookie('accessToken', cookieOptions);
+    this.clearAuthCookies(res);
 
     return res.json({ message: "You've been logged out successfully" });
   }
@@ -156,29 +171,19 @@ export class AuthController {
     const result = await this.authService.refreshTokens(refreshToken);
 
     if (!result) {
-      // Refresh token expired, revoked, or detected as reused — force login
-      const cookieOptions = this.authService.getCookieOptions();
-      res.clearCookie('refreshToken', cookieOptions);
-      res.clearCookie('accessToken', cookieOptions);
+      // Refresh token expired, revoked, or detected as reused — force login.
+      // Clears every scope: if the token that failed was a stale duplicate, the
+      // one shadowing the good cookie is exactly what has to go.
+      this.clearAuthCookies(res);
       return res
         .status(HttpStatus.UNAUTHORIZED)
         .json({ message: 'Session expired. Please log in again.' });
     }
 
     const { accessToken, newRefreshToken, user } = result;
-    const cookieOptions = this.authService.getCookieOptions();
-    const sessionMs = this.authService.getSessionMs();
 
     // Rotate both cookies — the new refresh token resets the 30-day window
-    res.cookie('refreshToken', newRefreshToken, {
-      ...cookieOptions,
-      maxAge: sessionMs,
-    });
-
-    res.cookie('accessToken', accessToken, {
-      ...cookieOptions,
-      maxAge: sessionMs,
-    });
+    this.setAuthCookies(res, accessToken, newRefreshToken);
 
     return res.json({
       user,

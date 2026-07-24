@@ -84,6 +84,13 @@ export class OndemandController {
     return this.ondemand.createRequest(dto, { userId: req.user.id });
   }
 
+  /** Sidebar badge counts: quotes to approve and orders/invoices to pay. */
+  @UseGuards(JwtAuthGuard)
+  @Get('attention')
+  myAttention(@Req() req: any) {
+    return this.ondemand.myAttentionCounts(req.user.id);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('requests')
   getMyRequests(@Req() req: any) {

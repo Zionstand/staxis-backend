@@ -68,14 +68,48 @@ export class AuthService {
     return result;
   }
 
+  // The cookie's Domain attribute is part of its identity: `accessToken` scoped
+  // to `.zionstand.com` and `accessToken` scoped host-only to
+  // `api-staxis.zionstand.com` are TWO cookies, both sent on every request.
+  // cookie-parser keeps the first one in the header and drops the rest, so a
+  // stale duplicate permanently shadows a freshly issued token — and, because
+  // clearCookie also matches on domain, the app can't delete the one it didn't
+  // write. That was an unrecoverable login loop escapable only by clearing site
+  // data. Every writer must therefore agree on one scope: the Next.js Google
+  // callback needs Domain set (frontend and API are different subdomains), so
+  // COOKIE_DOMAIN is the canonical scope and both sides read it.
+  private getCookieDomain(): string | undefined {
+    return process.env.COOKIE_DOMAIN || undefined;
+  }
+
   getCookieOptions() {
     const isProd = process.env.NODE_ENV === 'production';
+    const domain = this.getCookieDomain();
     return {
       httpOnly: true,
       secure: isProd,
       sameSite: isProd ? ('none' as const) : ('lax' as const),
       path: '/',
+      ...(domain ? { domain } : {}),
     };
+  }
+
+  // Scopes an auth cookie may exist under but that we no longer write. Cleared
+  // alongside the canonical scope on every login/refresh/logout so browsers
+  // still holding a pre-fix duplicate self-heal on their next auth request
+  // instead of needing a manual "clear site data".
+  getStaleCookieScopes() {
+    const isProd = process.env.NODE_ENV === 'production';
+    const base = {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? ('none' as const) : ('lax' as const),
+      path: '/',
+    };
+    // Canonical is domain-scoped → the stale twin is the host-only one. With no
+    // COOKIE_DOMAIN configured we're already writing host-only and have no way
+    // to name the other scope, so there is nothing to purge.
+    return this.getCookieDomain() ? [base] : [];
   }
 
   // Access tokens are short-lived (15 min) — the axios interceptor refreshes
