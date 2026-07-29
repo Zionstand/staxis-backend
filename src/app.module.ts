@@ -11,6 +11,7 @@ import { UserModule } from './user/user.module';
 import { AdminModule } from './admin/admin.module';
 import { PlansModule } from './plans/plans.module';
 import { SeoModule } from './seo/seo.module';
+import { SolutionModule } from './solution/solution.module';
 import { MailModule } from './mail/mail.module';
 import { BroadcastModule } from './broadcast/broadcast.module';
 import { BlogModule } from './blog/blog.module';
@@ -36,6 +37,7 @@ import { SubscriptionGuard } from './guards/subscription.guard';
     AdminModule,
     PlansModule,
     SeoModule,
+    SolutionModule,
     BroadcastModule,
     BlogModule,
     AuditModule,

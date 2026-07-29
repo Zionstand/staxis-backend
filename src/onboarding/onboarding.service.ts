@@ -8,18 +8,8 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { SelectPlansDto } from './dto/select-plans.dto';
+import { computePeriodAmount } from 'src/utils/billing-cycle';
 
-const BILLING_MULTIPLIERS: Record<string, number> = {
-  monthly: 1,
-  quarterly: 3,
-  annually: 12,
-};
-
-const BILLING_DISCOUNTS: Record<string, number> = {
-  monthly: 0,
-  quarterly: 0.05,
-  annually: 0.1,
-};
 
 @Injectable()
 export class OnboardingService {
@@ -173,13 +163,8 @@ export class OnboardingService {
     }
 
     const cycle = dto.billingCycle ?? 'monthly';
-    const multiplier = BILLING_MULTIPLIERS[cycle] ?? 1;
-    const discountRate = BILLING_DISCOUNTS[cycle] ?? 0;
-
     const subtotal = plans.reduce((sum, p) => sum + p.price, 0);
-    const periodSubtotal = subtotal * multiplier;
-    const discountAmount = Math.round(periodSubtotal * discountRate);
-    const finalAmount = periodSubtotal - discountAmount;
+    const { periodSubtotal, discountAmount, finalAmount } = computePeriodAmount(subtotal, cycle);
 
     await this.prisma.company.update({
       where: { id: user.companyId },
@@ -260,13 +245,8 @@ export class OnboardingService {
     }
 
     const cycle = dto.billingCycle ?? 'monthly';
-    const multiplier = BILLING_MULTIPLIERS[cycle] ?? 1;
-    const discountRate = BILLING_DISCOUNTS[cycle] ?? 0;
-
     const subtotal = plans.reduce((sum, p) => sum + p.price, 0);
-    const periodSubtotal = subtotal * multiplier;
-    const discountAmount = Math.round(periodSubtotal * discountRate);
-    const finalAmount = periodSubtotal - discountAmount;
+    const { discountAmount, finalAmount } = computePeriodAmount(subtotal, cycle);
 
     const trialEndsAt = new Date();
     trialEndsAt.setDate(trialEndsAt.getDate() + 30);

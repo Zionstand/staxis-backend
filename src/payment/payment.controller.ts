@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -13,5 +13,20 @@ export class PaymentController {
   @SkipSubscriptionCheck()
   verifyPayment(@Req() req: any, @Body() dto: VerifyPaymentDto) {
     return this.paymentService.verifyPayment(req.user.id, dto);
+  }
+
+  /**
+   * Everything the marketing checkout modal needs to decide what to show a
+   * logged-in visitor: whether they can pay at all (payment requires a company),
+   * and what they already hold so the modal can frame the purchase as an
+   * addition or an upgrade rather than a fresh subscription.
+   *
+   * Deliberately not folded into /user/me — that response is consumed by several
+   * screens and does not need plan pricing attached to it.
+   */
+  @Get('checkout-context')
+  @SkipSubscriptionCheck()
+  getCheckoutContext(@Req() req: any) {
+    return this.paymentService.getCheckoutContext(req.user.id);
   }
 }

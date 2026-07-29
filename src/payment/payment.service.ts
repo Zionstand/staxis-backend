@@ -12,6 +12,7 @@ import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
 import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+import { computePeriodAmount } from 'src/utils/billing-cycle';
 
 @Injectable()
 export class PaymentService {
@@ -21,6 +22,110 @@ export class PaymentService {
     private invoiceService: InvoiceService,
     private eventEmitter: EventEmitter2,
   ) {}
+
+  /**
+   * Fold newly purchased plans into the plans a company already holds, keeping
+   * at most one plan per track — the same one-per-track rule the onboarding
+   * picker enforces.
+   *
+   * Stale IDs in the existing selection (a plan deleted from the catalogue since
+   * they subscribed) are dropped rather than carried forward, since they can no
+   * longer be priced or delivered.
+   */
+  private async mergePlanSelection(
+    existingPlanIds: string[],
+    incomingPlanIds: string[],
+  ): Promise<string[]> {
+    const rows = await this.prisma.plan.findMany({
+      where: { id: { in: [...existingPlanIds, ...incomingPlanIds] } },
+      select: { id: true, trackId: true },
+    });
+
+    const trackOf = new Map(rows.map((r) => [r.id, r.trackId]));
+    const incoming = new Set(incomingPlanIds);
+    // Tracks the purchase covers — an existing plan in one of these is upgraded.
+    const claimedTracks = new Set(
+      incomingPlanIds.map((id) => trackOf.get(id)).filter(Boolean),
+    );
+
+    const kept = existingPlanIds.filter((id) => {
+      const track = trackOf.get(id);
+      if (!track) return false; // no longer in the catalogue
+      if (incoming.has(id)) return false; // re-listed below anyway
+      return !claimedTracks.has(track); // displaced by the new plan
+    });
+
+    // Only keep incoming IDs that resolve to real plans.
+    const valid = incomingPlanIds.filter((id) => trackOf.has(id));
+
+    return [...kept, ...valid];
+  }
+
+  async getCheckoutContext(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        email: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            paymentVerified: true,
+            selectedPlans: true,
+            subscriptionType: true,
+            nextBilling: true,
+          },
+        },
+      },
+    });
+
+    if (!user) throw new NotFoundException('User not found');
+
+    const company = user.company;
+
+    // No company means onboarding never got past the company step, and
+    // verifyPayment would reject the charge. The modal uses this to route them
+    // through onboarding instead of opening a Paystack dialog that cannot settle.
+    if (!company) {
+      return {
+        email: user.email,
+        hasCompany: false,
+        canPayNow: false,
+        currentPlans: [],
+      };
+    }
+
+    // Resolve held plans so the modal can say "you're upgrading Essentials"
+    // rather than showing a bare UUID.
+    const currentPlans = await this.prisma.plan.findMany({
+      where: { id: { in: company.selectedPlans } },
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        track: { select: { id: true, title: true } },
+      },
+    });
+
+    return {
+      email: user.email,
+      hasCompany: true,
+      canPayNow: true,
+      companyName: company.name,
+      subscriptionStatus: company.status,
+      paymentVerified: company.paymentVerified,
+      subscriptionType: company.subscriptionType,
+      nextBilling: company.nextBilling,
+      currentPlans: currentPlans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        trackId: p.track.id,
+        trackTitle: p.track.title,
+      })),
+    };
+  }
 
   async verifyPayment(userId: string, dto: VerifyPaymentDto) {
     // 1. Verify transaction with Paystack
@@ -80,12 +185,42 @@ export class PaymentService {
       nextBilling.setDate(nextBilling.getDate() + 30);
     }
 
-    // 4. Resolve plan IDs to names + prices BEFORE company update (needed for notifications + invoice)
-    const plans = await this.prisma.plan.findMany({
+    // 4. Work out the plan set this payment leaves the company on.
+    //
+    // 'merge' exists for the marketing checkout, where the customer only ever
+    // saw one track. Sending their single purchase through the default
+    // 'replace' path would silently cancel every other track they pay for.
+    // Within a track the new plan still displaces the old one, so buying
+    // Professional while on Essentials is an upgrade, not two IT plans.
+    const effectivePlanIds =
+      dto.mode === 'merge'
+        ? await this.mergePlanSelection(
+            user.company.selectedPlans,
+            dto.selectedPlans,
+          )
+        : dto.selectedPlans;
+
+    // The invoice, the transaction, and the emails describe what this payment
+    // BOUGHT — not everything the company ends up holding. In merge mode those
+    // differ, and billing a customer for plans they already paid for last cycle
+    // would be wrong on the document even though the charge itself was correct.
+    const purchasedPlans = await this.prisma.plan.findMany({
       where: { id: { in: dto.selectedPlans } },
       select: { name: true, price: true },
     });
-    const planNames = plans.map((p) => p.name);
+    const planNames = purchasedPlans.map((p) => p.name);
+
+    // The company's recurring basis, by contrast, is the full post-merge set:
+    // that is what renews next cycle and what the renewal reminder quotes.
+    const effectivePlans = await this.prisma.plan.findMany({
+      where: { id: { in: effectivePlanIds } },
+      select: { name: true, price: true },
+    });
+    const effectivePlanNames = effectivePlans.map((p) => p.name);
+    const recurringAmount = computePeriodAmount(
+      effectivePlans.reduce((sum, p) => sum + p.price, 0),
+      cycle,
+    ).finalAmount;
     const cycleLabel =
       cycle === 'annually'
         ? 'Annual'
@@ -105,8 +240,11 @@ export class PaymentService {
         subscriptionType: cycle,
         paystackCustomerCode: txData.customer?.customer_code ?? null,
         paystackSubCode: txData.subscription?.subscription_code ?? null,
-        selectedPlans: dto.selectedPlans,
-        amount: dto.amount,
+        selectedPlans: effectivePlanIds,
+        // In replace mode the charge IS the recurring amount. In merge mode the
+        // charge covers only the new plan, so the recurring figure is recomputed
+        // from the combined set.
+        amount: dto.mode === 'merge' ? recurringAmount : dto.amount,
         ...(dto.discountAmount !== undefined
           ? { bundleDiscount: dto.discountAmount }
           : {}),
@@ -127,10 +265,15 @@ export class PaymentService {
     this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
       type: NotificationType.PLAN_SUBSCRIBED,
       title: 'Subscription Activated',
-      message: `Your company is now subscribed to: ${planNames.join(', ')}.`,
+      message: `Your company is now subscribed to: ${effectivePlanNames.join(', ')}.`,
       companyId: user.companyId,
       recipientType: RecipientType.USER,
-      metadata: { plans: dto.selectedPlans, billingCycle: cycle, nextBilling },
+      metadata: {
+        plans: effectivePlanIds,
+        purchased: dto.selectedPlans,
+        billingCycle: cycle,
+        nextBilling,
+      },
     });
 
     await this.prisma.transaction.create({
@@ -192,7 +335,10 @@ export class PaymentService {
         companyAddress: user.company!.address ?? null,
         companyEmail: user.email,
         planNames,
-        planPrices: plans.map((p) => ({ name: p.name, price: p.price })),
+        planPrices: purchasedPlans.map((p) => ({
+          name: p.name,
+          price: p.price,
+        })),
         subtotal,
         discount: dto.discountAmount ?? 0,
         total: dto.amount,
