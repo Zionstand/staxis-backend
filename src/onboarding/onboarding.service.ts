@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { generateCompanyId } from 'src/utils/company.util';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { SelectPlansDto } from './dto/select-plans.dto';
@@ -14,21 +15,6 @@ import { computePeriodAmount } from 'src/utils/billing-cycle';
 @Injectable()
 export class OnboardingService {
   constructor(private prisma: PrismaService) {}
-
-  private generateCompanyId(name: string): string {
-    const prefix = name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 3)
-      .map((w) => w[0]?.toUpperCase() ?? '')
-      .join('');
-    const suffix = Array.from({ length: 4 }, () =>
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.charAt(
-        Math.floor(Math.random() * 36),
-      ),
-    ).join('');
-    return `${prefix}-${suffix}`;
-  }
 
   // ── Profile ───────────────────────────────────────────────────────────────
   async updateProfile(userId: string, dto: UpdateProfileDto) {
@@ -86,7 +72,7 @@ export class OnboardingService {
     if (!user) throw new NotFoundException('User not found');
 
     const slug = slugify(dto.companyName, { lower: true, strict: true });
-    const companyID = this.generateCompanyId(dto.companyName);
+    const companyID = generateCompanyId(dto.companyName);
 
     if (user.companyId) {
       const updated = await this.prisma.company.update({
