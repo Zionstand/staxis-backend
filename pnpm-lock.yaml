@@ -59,9 +59,6 @@ importers:
       cookie-parser:
         specifier: ^1.4.7
         version: 1.4.7
-      country-state-city:
-        specifier: ^3.2.1
-        version: 3.2.1
       dotenv:
         specifier: ^17.3.1
         version: 17.3.1
@@ -2112,9 +2109,6 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
-
-  country-state-city@3.2.1:
-    resolution: {integrity: sha512-kxbanqMc6izjhc/EHkGPCTabSPZ2G6eG4/97akAYHJUN4stzzFEvQPZoF8oXDQ+10gM/O/yUmISCR1ZVxyb6EA==}
 
   create-require@1.1.1:
     resolution: {integrity: sha512-dcKFX3jn0MpIaXjisoRvexIJVEKzaq7z2rZKxf+MSr9TkdmHmsU4m2lcLojrj/FHl8mk5VxMmYA+ftRkP/3oKQ==}
@@ -6754,8 +6748,6 @@ snapshots:
       path-type: 4.0.0
     optionalDependencies:
       typescript: 5.9.3
-
-  country-state-city@3.2.1: {}
 
   create-require@1.1.1: {}
 
