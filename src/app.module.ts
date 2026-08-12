@@ -19,6 +19,7 @@ import { AuditModule } from './audit/audit.module';
 import { TicketModule } from './ticket/ticket.module';
 import { InvoiceModule } from './invoice/invoice.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
+import { ReengagementModule } from './reengagement/reengagement.module';
 import { NotificationModule } from './notification/notification.module';
 import { OndemandModule } from './ondemand/ondemand.module';
 import { ContactModule } from './contact/contact.module';
@@ -44,15 +45,13 @@ import { SubscriptionGuard } from './guards/subscription.guard';
     TicketModule,
     InvoiceModule,
     SchedulerModule,
+    ReengagementModule,
     NotificationModule,
     OndemandModule,
     ContactModule,
     EventEmitterModule.forRoot(),
   ],
   controllers: [AppController],
-  providers: [
-    AppService,
-    { provide: APP_GUARD, useClass: SubscriptionGuard },
-  ],
+  providers: [AppService, { provide: APP_GUARD, useClass: SubscriptionGuard }],
 })
 export class AppModule {}

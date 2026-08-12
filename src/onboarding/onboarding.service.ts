@@ -10,7 +10,6 @@ import { CreateCompanyDto } from './dto/create-company.dto';
 import { SelectPlansDto } from './dto/select-plans.dto';
 import { computePeriodAmount } from 'src/utils/billing-cycle';
 
-
 @Injectable()
 export class OnboardingService {
   constructor(private prisma: PrismaService) {}
@@ -164,7 +163,10 @@ export class OnboardingService {
 
     const cycle = dto.billingCycle ?? 'monthly';
     const subtotal = plans.reduce((sum, p) => sum + p.price, 0);
-    const { periodSubtotal, discountAmount, finalAmount } = computePeriodAmount(subtotal, cycle);
+    const { periodSubtotal, discountAmount, finalAmount } = computePeriodAmount(
+      subtotal,
+      cycle,
+    );
 
     await this.prisma.company.update({
       where: { id: user.companyId },
@@ -174,6 +176,9 @@ export class OnboardingService {
         amount: finalAmount,
         subscriptionType: cycle,
         paymentVerified: false,
+        // Anchors the abandoned-checkout drip. Company.updatedAt can't serve
+        // this — any later profile edit would reset the sequence.
+        planSelectedAt: new Date(),
       },
     });
 
@@ -246,7 +251,10 @@ export class OnboardingService {
 
     const cycle = dto.billingCycle ?? 'monthly';
     const subtotal = plans.reduce((sum, p) => sum + p.price, 0);
-    const { discountAmount, finalAmount } = computePeriodAmount(subtotal, cycle);
+    const { discountAmount, finalAmount } = computePeriodAmount(
+      subtotal,
+      cycle,
+    );
 
     const trialEndsAt = new Date();
     trialEndsAt.setDate(trialEndsAt.getDate() + 30);

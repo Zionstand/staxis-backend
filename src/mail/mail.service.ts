@@ -15,7 +15,12 @@ export class MailService {
     );
   }
 
-  /** Send an email to a single recipient, with optional PDF attachment. */
+  /**
+   * Send an email to a single recipient, with optional PDF attachment.
+   * Never throws — returns false on failure so callers that need to know
+   * (e.g. the re-engagement drips, which must not log an unsent email) can
+   * react, while existing fire-and-forget callers stay unaffected.
+   */
   async sendMail({
     toEmail,
     toName,
@@ -28,7 +33,7 @@ export class MailService {
     subject: string;
     html: string;
     attachment?: { filename: string; base64Content: string };
-  }): Promise<void> {
+  }): Promise<boolean> {
     try {
       await this.mailjet.post('send', { version: 'v3.1' }).request({
         Messages: [
@@ -54,8 +59,10 @@ export class MailService {
           },
         ],
       });
+      return true;
     } catch (err) {
       this.logger.error(`Failed to send email to ${toEmail}: ${err}`);
+      return false;
     }
   }
 
@@ -69,7 +76,11 @@ export class MailService {
     recipients: { email: string; name: string }[];
     subject: string;
     html: string;
-    attachments?: { filename: string; contentType: string; base64Content: string }[]; // matches AttachmentDto
+    attachments?: {
+      filename: string;
+      contentType: string;
+      base64Content: string;
+    }[]; // matches AttachmentDto
   }): Promise<{ sent: number; failed: number }> {
     const BATCH_SIZE = 50;
     let sent = 0;
@@ -100,7 +111,9 @@ export class MailService {
         });
         sent += batch.length;
       } catch (err) {
-        this.logger.error(`Bulk send batch ${i}–${i + batch.length} failed: ${err}`);
+        this.logger.error(
+          `Bulk send batch ${i}–${i + batch.length} failed: ${err}`,
+        );
         failed += batch.length;
       }
     }

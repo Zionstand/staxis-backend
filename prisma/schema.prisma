@@ -47,6 +47,9 @@ model User {
   isDeleted           Boolean @default(false)
   onboardingCompleted Boolean @default(false)
 
+  // Opt-out for lifecycle/re-engagement drip emails (not transactional mail)
+  marketingOptOut Boolean @default(false)
+
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
   createdTickets   Ticket[]        @relation("CreatedByTickets")
@@ -56,6 +59,7 @@ model User {
   ticketMessages   TicketMessage[] @relation("SentMessages")
 
   admin                      Admin?
+  dripEmails                 DripEmailLog[]
   sentBroadcasts             Broadcast[]      @relation("SentBroadcasts")
   posts                      Post[]           @relation("AuthoredPosts")
   companyManagerAssignments  CompanyManager[] @relation("CompanyManagerAssignments")
@@ -114,6 +118,7 @@ model Company {
   nextBilling           DateTime?
   paymentVerified       Boolean   @default(false)
   subscriptionType      String    @default("one_time") // "subscription" | "one_time"
+  planSelectedAt        DateTime? // Stamped when plans are chosen — drip anchor for abandoned checkout
   trialEndsAt           DateTime?
   isTrialUsed           Boolean   @default(false)
   gracePeriodEndsAt     DateTime? // set to now+7d when status transitions to PAST_DUE
@@ -129,8 +134,31 @@ model Company {
   managers     CompanyManager[]
   serviceRequests ServiceRequest[]
   serviceOrders   ServiceOrder[]
+  dripEmails      DripEmailLog[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+}
+
+/// One row per re-engagement email actually sent.
+/// The @@unique makes each (campaign, user, step) exactly-once across cron
+/// re-runs, container restarts, and multiple API replicas — @nestjs/schedule
+/// has no distributed lock, so this constraint IS the lock.
+model DripEmailLog {
+  id        String   @id @default(uuid())
+  campaign  String // "abandoned_checkout" | "stalled_onboarding" | "winback"
+  step      Int // Day offset within the campaign that this send satisfied
+  email     String
+  sentAt    DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@unique([campaign, userId, step])
+  @@index([companyId])
+  @@index([sentAt])
 }
 
 enum PlanType {
