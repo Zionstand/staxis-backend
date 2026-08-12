@@ -20,7 +20,10 @@ import { AdminNewSubscriberEmail } from 'emails/admin-new-subscriber-email';
 import { MailService } from 'src/mail/mail.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
-import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+import {
+  NotificationType,
+  RecipientType,
+} from 'src/notification/enums/notification-type.enum';
 
 export interface TokenResponse {
   access_token: string;
@@ -200,7 +203,7 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(registerUserDto.password, 10);
 
-    let baseUsername = slugify(
+    const baseUsername = slugify(
       `${registerUserDto.firstName} ${registerUserDto.lastName}`,
     );
     let username = baseUsername;
@@ -266,7 +269,7 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(registerUserDto.password, 10);
 
-    let baseUsername = slugify(
+    const baseUsername = slugify(
       `${registerUserDto.firstName} ${registerUserDto.lastName}`,
     );
     let username = baseUsername;

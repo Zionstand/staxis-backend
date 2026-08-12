@@ -16,7 +16,7 @@ export class BlogService {
     title: string,
     excludeId?: string,
   ): Promise<string> {
-    let base = slugify(title, { lower: true, strict: true });
+    const base = slugify(title, { lower: true, strict: true });
     let slug = base;
     let counter = 1;
     while (true) {

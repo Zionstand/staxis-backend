@@ -1,4 +1,10 @@
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 export class CreateContactDto {
   @IsString()
@@ -15,7 +21,9 @@ export class CreateContactDto {
   company?: string;
 
   @IsString()
-  @MinLength(10, { message: 'Please add a little more detail (min 10 characters).' })
+  @MinLength(10, {
+    message: 'Please add a little more detail (min 10 characters).',
+  })
   @MaxLength(5000)
   message: string;
 

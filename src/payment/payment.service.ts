@@ -11,7 +11,10 @@ import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
 import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
-import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+import {
+  NotificationType,
+  RecipientType,
+} from 'src/notification/enums/notification-type.enum';
 import { computePeriodAmount } from 'src/utils/billing-cycle';
 
 @Injectable()
@@ -139,7 +142,7 @@ export class PaymentService {
       },
     );
 
-    const body = (await res.json()) as any;
+    const body = await res.json();
 
     if (!res.ok) {
       throw new BadRequestException(
@@ -259,7 +262,11 @@ export class PaymentService {
       userId,
       companyId: user.companyId,
       recipientType: RecipientType.USER,
-      metadata: { reference: dto.reference, amount: dto.amount, plans: planNames },
+      metadata: {
+        reference: dto.reference,
+        amount: dto.amount,
+        plans: planNames,
+      },
     });
 
     this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
@@ -331,8 +338,8 @@ export class PaymentService {
       invoiceNumber = invoice.invoiceNumber;
       invoicePdfBase64 = await this.invoiceService.generatePdfBase64({
         invoiceNumber,
-        companyName: user.company!.name,
-        companyAddress: user.company!.address ?? null,
+        companyName: user.company.name,
+        companyAddress: user.company.address ?? null,
         companyEmail: user.email,
         planNames,
         planPrices: purchasedPlans.map((p) => ({
@@ -357,7 +364,7 @@ export class PaymentService {
       subject: `Your Staxis Subscription is Active | Payment Confirmed`,
       html: PaymentConfirmationEmail({
         firstName: user.firstName,
-        companyName: user.company!.name,
+        companyName: user.company.name,
         planNames,
         amount: dto.amount,
         billingCycle: cycle,
@@ -375,12 +382,12 @@ export class PaymentService {
     });
 
     await this.mail.sendAdminMail({
-      subject: `New Payment Received | ${user.company!.name} (${cycleLabel})`,
+      subject: `New Payment Received | ${user.company.name} (${cycleLabel})`,
       html: AdminPaymentNotificationEmail({
         userFirstName: user.firstName,
         userLastName: user.lastName,
         userEmail: user.email,
-        companyName: user.company!.name,
+        companyName: user.company.name,
         planNames,
         amount: dto.amount,
         billingCycle: cycle,
@@ -389,6 +396,9 @@ export class PaymentService {
       }),
     });
 
-    return { message: 'Payment verified and subscription activated', user: updatedUser };
+    return {
+      message: 'Payment verified and subscription activated',
+      user: updatedUser,
+    };
   }
 }

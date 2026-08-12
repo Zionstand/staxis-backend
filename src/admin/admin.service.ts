@@ -26,7 +26,7 @@ export class AdminService {
 
     const hashedPassword = await bcrypt.hash(createAdminDto.password, 10);
 
-    let baseUsername = slugify(
+    const baseUsername = slugify(
       `${createAdminDto.firstName} ${createAdminDto.lastName}`,
       { lower: true },
     );
@@ -116,11 +116,7 @@ export class AdminService {
       now.getMonth(),
       now.getDate(),
     );
-    const twelveMonthsAgo = new Date(
-      now.getFullYear(),
-      now.getMonth() - 11,
-      1,
-    );
+    const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
 
     const [
       revenueAgg,
@@ -148,7 +144,9 @@ export class AdminService {
       this.prisma.ticket.count({ where: { status: 'OPEN' } }),
 
       // Urgent open tickets
-      this.prisma.ticket.count({ where: { status: 'OPEN', priority: 'URGENT' } }),
+      this.prisma.ticket.count({
+        where: { status: 'OPEN', priority: 'URGENT' },
+      }),
 
       // Recent transactions for activity feed
       this.prisma.transaction.findMany({
@@ -300,7 +298,8 @@ export class AdminService {
     const mrr = allCompanies
       .filter((c) => c.status === 'ACTIVE' && c.paymentVerified)
       .reduce((sum, c) => sum + (c.amount ?? 0), 0);
-    const arpu = activeSubscribers > 0 ? Math.round(mrr / activeSubscribers) : 0;
+    const arpu =
+      activeSubscribers > 0 ? Math.round(mrr / activeSubscribers) : 0;
 
     // ─── Status breakdown ────────────────────────────────────────────────────
 
@@ -447,10 +446,7 @@ export class AdminService {
         color: 'blue',
       })),
     ]
-      .sort(
-        (a, b) =>
-          new Date(b.date).getTime() - new Date(a.date).getTime(),
-      )
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 10);
 
     return {
@@ -841,7 +837,9 @@ export class AdminService {
 
     const target = await this.prisma.admin.findUnique({
       where: { id: targetAdminId },
-      include: { user: { select: { id: true, firstName: true, lastName: true } } },
+      include: {
+        user: { select: { id: true, firstName: true, lastName: true } },
+      },
     });
     if (!target) throw new NotFoundException('Admin not found');
 

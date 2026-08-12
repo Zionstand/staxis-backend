@@ -6,7 +6,12 @@ import { PrismaModule } from 'src/prisma/prisma.module';
 import { TicketModule } from 'src/ticket/ticket.module';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), PrismaModule, NotificationModule, TicketModule],
+  imports: [
+    ScheduleModule.forRoot(),
+    PrismaModule,
+    NotificationModule,
+    TicketModule,
+  ],
   providers: [SchedulerService],
 })
 export class SchedulerModule {}

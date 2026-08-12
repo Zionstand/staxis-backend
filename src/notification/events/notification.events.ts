@@ -1,4 +1,7 @@
-import { NotificationType, RecipientType } from '../enums/notification-type.enum';
+import {
+  NotificationType,
+  RecipientType,
+} from '../enums/notification-type.enum';
 
 export interface NotificationEvent {
   type: NotificationType;

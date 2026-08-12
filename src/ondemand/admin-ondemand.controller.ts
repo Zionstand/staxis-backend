@@ -10,7 +10,10 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ServiceOrderStatus, ServiceRequestStatus } from 'generated/prisma/enums';
+import {
+  ServiceOrderStatus,
+  ServiceRequestStatus,
+} from 'generated/prisma/enums';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
 import { RequirePosition } from 'src/decorators/require-position.decorator';

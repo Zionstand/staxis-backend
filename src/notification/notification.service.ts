@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from 'generated/prisma/client';
-import { NotificationType, RecipientType } from './enums/notification-type.enum';
+import {
+  NotificationType,
+  RecipientType,
+} from './enums/notification-type.enum';
 import { QueryNotificationsDto } from './dto/query-notifications.dto';
 import { PushService } from './push.service';
 
@@ -40,7 +43,13 @@ export class NotificationService {
 
     // Fire a mobile push for USER-facing notifications (best-effort, non-blocking).
     if ((input.recipientType ?? RecipientType.USER) === RecipientType.USER) {
-      void this.dispatchPush(created.id, created.type, created.title, created.message, input);
+      void this.dispatchPush(
+        created.id,
+        created.type,
+        created.title,
+        created.message,
+        input,
+      );
     }
 
     return created;
@@ -69,7 +78,7 @@ export class NotificationService {
 
       const data: Record<string, unknown> = { notificationId, type };
       // Forward the id fields a client uses to deep-link on tap.
-      const meta = (input.metadata ?? undefined) as Record<string, unknown> | undefined;
+      const meta = input.metadata ?? undefined;
       for (const key of ['ticketId', 'orderId', 'requestId'] as const) {
         const val = meta?.[key];
         if (typeof val === 'string') data[key] = val;
@@ -81,7 +90,11 @@ export class NotificationService {
     }
   }
 
-  async findForUser(userId: string, companyId: string | null, dto: QueryNotificationsDto) {
+  async findForUser(
+    userId: string,
+    companyId: string | null,
+    dto: QueryNotificationsDto,
+  ) {
     // Fix 2: provide fallback values since DTO fields are optional
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 20;
@@ -92,10 +105,7 @@ export class NotificationService {
       AND: [
         { ...(unreadOnly ? { isRead: false } : {}) },
         {
-          OR: [
-            { userId },
-            ...(companyId ? [{ companyId }] : []),
-          ],
+          OR: [{ userId }, ...(companyId ? [{ companyId }] : [])],
         },
       ],
     };
@@ -117,10 +127,7 @@ export class NotificationService {
     return this.prisma.notification.count({
       where: {
         isRead: false,
-        OR: [
-          { userId },
-          ...(companyId ? [{ companyId }] : []),
-        ],
+        OR: [{ userId }, ...(companyId ? [{ companyId }] : [])],
       },
     });
   }
@@ -136,10 +143,7 @@ export class NotificationService {
     return this.prisma.notification.updateMany({
       where: {
         isRead: false,
-        OR: [
-          { userId },
-          ...(companyId ? [{ companyId }] : []),
-        ],
+        OR: [{ userId }, ...(companyId ? [{ companyId }] : [])],
       },
       data: { isRead: true, readAt: new Date() },
     });

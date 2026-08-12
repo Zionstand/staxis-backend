@@ -51,7 +51,9 @@ export class ContactService {
 
     // Fire-and-forget: the row is saved, so notifications are best-effort.
     this.notify(message).catch((err) =>
-      this.logger.error(`Contact notifications failed for ${message.id}: ${String(err)}`),
+      this.logger.error(
+        `Contact notifications failed for ${message.id}: ${String(err)}`,
+      ),
     );
 
     return { id: message.id, received: true };
@@ -71,7 +73,10 @@ export class ContactService {
       toEmail: message.email,
       toName: message.name,
       subject: "We've received your message — Staxis",
-      html: ContactAcknowledgementEmail({ firstName, message: message.message }),
+      html: ContactAcknowledgementEmail({
+        firstName,
+        message: message.message,
+      }),
     });
 
     // 2. Email every admin (reliable primary channel), and 3. drop an in-app
@@ -119,7 +124,9 @@ export class ContactService {
   }
 
   async get(id: string) {
-    const message = await this.prisma.contactMessage.findUnique({ where: { id } });
+    const message = await this.prisma.contactMessage.findUnique({
+      where: { id },
+    });
     if (!message) throw new NotFoundException('Message not found');
     // Opening a NEW message marks it read — the natural moment for it.
     if (message.status === ContactStatus.NEW) {
@@ -132,7 +139,9 @@ export class ContactService {
   }
 
   async updateStatus(id: string, dto: UpdateContactStatusDto, adminId: string) {
-    const exists = await this.prisma.contactMessage.findUnique({ where: { id } });
+    const exists = await this.prisma.contactMessage.findUnique({
+      where: { id },
+    });
     if (!exists) throw new NotFoundException('Message not found');
     return this.prisma.contactMessage.update({
       where: { id },
@@ -180,11 +189,14 @@ export class ContactService {
         },
       );
       const data = (await res.json()) as { success: boolean };
-      if (!data.success) throw new UnauthorizedException('CAPTCHA verification failed.');
+      if (!data.success)
+        throw new UnauthorizedException('CAPTCHA verification failed.');
     } catch (err) {
       if (err instanceof UnauthorizedException) throw err;
       // A network blip reaching Cloudflare shouldn't swallow a real lead.
-      this.logger.error(`Turnstile verify errored, allowing through: ${String(err)}`);
+      this.logger.error(
+        `Turnstile verify errored, allowing through: ${String(err)}`,
+      );
     }
   }
 }

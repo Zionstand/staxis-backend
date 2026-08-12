@@ -83,7 +83,9 @@ export class PlansService {
   // ── Plan CRUD ──────────────────────────────────────────────────────────────
 
   async createPlan(trackId: string, dto: CreatePlanDto) {
-    const track = await this.prisma.track.findUnique({ where: { id: trackId } });
+    const track = await this.prisma.track.findUnique({
+      where: { id: trackId },
+    });
     if (!track) throw new NotFoundException('Track not found');
 
     // Auto-create a feature value row for every existing feature in this track
@@ -99,7 +101,10 @@ export class PlansService {
         price: price ?? 0,
         trackId,
         featureValues: {
-          create: existingFeatures.map((f) => ({ featureId: f.id, included: false })),
+          create: existingFeatures.map((f) => ({
+            featureId: f.id,
+            included: false,
+          })),
         },
       },
     });
@@ -182,7 +187,11 @@ export class PlansService {
         }
         await tx.bundlePlan.deleteMany({ where: { bundleId: id } });
         await tx.bundlePlan.createMany({
-          data: planIds.map((planId, i) => ({ bundleId: id, planId, order: i })),
+          data: planIds.map((planId, i) => ({
+            bundleId: id,
+            planId,
+            order: i,
+          })),
         });
       }
 
@@ -231,7 +240,10 @@ export class PlansService {
     });
   }
 
-  async updateFeature(featureId: string, dto: { name?: string; order?: number }) {
+  async updateFeature(
+    featureId: string,
+    dto: { name?: string; order?: number },
+  ) {
     return this.prisma.trackFeature.update({
       where: { id: featureId },
       data: dto,

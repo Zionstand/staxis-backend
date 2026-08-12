@@ -43,7 +43,13 @@ export function evaluateSubscription(
   // ACTIVE with paymentVerified=false. Only a verified payment counts.
   if (status === 'ACTIVE') {
     if (paymentVerified) {
-      return { allowed: true, inGrace: false, status, message: null, gracePeriodEndsAt: null };
+      return {
+        allowed: true,
+        inGrace: false,
+        status,
+        message: null,
+        gracePeriodEndsAt: null,
+      };
     }
     return {
       allowed: false,
@@ -59,7 +65,13 @@ export function evaluateSubscription(
   // beyond the nightly scheduler that flips expired trials to PAST_DUE).
   if (status === 'TRIAL') {
     if (trialEndsAt && trialEndsAt > now) {
-      return { allowed: true, inGrace: false, status, message: null, gracePeriodEndsAt: null };
+      return {
+        allowed: true,
+        inGrace: false,
+        status,
+        message: null,
+        gracePeriodEndsAt: null,
+      };
     }
     return {
       allowed: false,
@@ -74,7 +86,13 @@ export function evaluateSubscription(
   // PAST_DUE within the 7-day grace period — allowed, but flagged so the client
   // (and guard headers) can warn the user.
   if (status === 'PAST_DUE' && gracePeriodEndsAt && gracePeriodEndsAt > now) {
-    return { allowed: true, inGrace: true, status, message: null, gracePeriodEndsAt };
+    return {
+      allowed: true,
+      inGrace: true,
+      status,
+      message: null,
+      gracePeriodEndsAt,
+    };
   }
 
   // PAST_DUE (grace expired) or CANCELLED

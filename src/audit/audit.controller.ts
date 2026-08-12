@@ -108,7 +108,10 @@ export class AuditController {
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions/:questionId/options')
   @HttpCode(HttpStatus.CREATED)
-  createOption(@Param('questionId') questionId: string, @Body() dto: CreateOptionDto) {
+  createOption(
+    @Param('questionId') questionId: string,
+    @Body() dto: CreateOptionDto,
+  ) {
     return this.auditService.createOption(questionId, dto);
   }
 

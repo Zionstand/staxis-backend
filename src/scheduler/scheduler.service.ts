@@ -4,7 +4,10 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { RenewalReminderEmail } from 'emails/renewal-reminder-email';
 import { NotificationService } from 'src/notification/notification.service';
-import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+import {
+  NotificationType,
+  RecipientType,
+} from 'src/notification/enums/notification-type.enum';
 import { TicketService } from 'src/ticket/ticket.service';
 
 const GRACE_PERIOD_DAYS = 7;
@@ -35,7 +38,9 @@ export class SchedulerService {
   @Cron(CronExpression.EVERY_DAY_AT_2AM)
   async handleStaleTicketAutoClose() {
     try {
-      const closed = await this.ticket.autoCloseStaleTickets(TICKET_INACTIVITY_HOURS);
+      const closed = await this.ticket.autoCloseStaleTickets(
+        TICKET_INACTIVITY_HOURS,
+      );
       if (closed > 0) {
         this.logger.log(
           `Auto-closed ${closed} ticket(s) inactive for ${TICKET_INACTIVITY_HOURS}h`,
@@ -125,9 +130,13 @@ export class SchedulerService {
             subject: `Your Staxis free trial ends in ${daysLeft} days`,
             html: `<p>Hi ${primaryUser.firstName},</p><p>Your 30-day free trial for <strong>${company.name}</strong> expires in <strong>${daysLeft} days</strong>. <a href="${upgradeUrl}">Upgrade to a paid plan</a> to keep uninterrupted access.</p>`,
           });
-          this.logger.log(`Trial warning (${daysLeft}d) sent to ${primaryUser.email}`);
+          this.logger.log(
+            `Trial warning (${daysLeft}d) sent to ${primaryUser.email}`,
+          );
         } catch (err) {
-          this.logger.error(`Failed to send trial warning to ${primaryUser.email}: ${err}`);
+          this.logger.error(
+            `Failed to send trial warning to ${primaryUser.email}: ${err}`,
+          );
         }
       }
     }
@@ -330,7 +339,9 @@ export class SchedulerService {
     try {
       const result = await this.notification.deleteOlderThan90Days();
       if (result.count > 0) {
-        this.logger.log(`Purged ${result.count} notification(s) older than 90 days`);
+        this.logger.log(
+          `Purged ${result.count} notification(s) older than 90 days`,
+        );
       }
     } catch (err) {
       this.logger.error(`Failed to purge old notifications: ${err}`);

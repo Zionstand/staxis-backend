@@ -57,13 +57,17 @@ export class OndemandBillingService {
         },
       },
     );
-    const body = (await res.json()) as any;
+    const body = await res.json();
 
     if (!res.ok || !body?.status || body?.data?.status !== 'success') {
-      throw new BadRequestException(body?.message ?? 'Payment was not successful.');
+      throw new BadRequestException(
+        body?.message ?? 'Payment was not successful.',
+      );
     }
     if (body.data.amount !== Math.round(expectedNaira * 100)) {
-      throw new BadRequestException('Payment amount did not match the amount due.');
+      throw new BadRequestException(
+        'Payment amount did not match the amount due.',
+      );
     }
     return body.data as { amount: number; reference: string };
   }
@@ -109,7 +113,8 @@ export class OndemandBillingService {
       return { userId: user.id, companyId: user.companyId, user, isNewAccount };
     }
 
-    const companyName = contact.companyName?.trim() || contact.name?.trim() || email;
+    const companyName =
+      contact.companyName?.trim() || contact.name?.trim() || email;
     const company = await this.prisma.company.create({
       data: {
         name: companyName,
@@ -129,7 +134,8 @@ export class OndemandBillingService {
   }
 
   private async uniqueUsername(name: string): Promise<string> {
-    const base = slugify(name.trim(), { lower: true, strict: true }) || 'client';
+    const base =
+      slugify(name.trim(), { lower: true, strict: true }) || 'client';
     let username = base;
     let counter = 1;
     while (await this.prisma.user.findUnique({ where: { username } })) {
@@ -146,7 +152,9 @@ export class OndemandBillingService {
       .map((w) => w[0]?.toUpperCase() ?? '')
       .join('');
     const suffix = Array.from({ length: 4 }, () =>
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.charAt(Math.floor(Math.random() * 36)),
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.charAt(
+        Math.floor(Math.random() * 36),
+      ),
     ).join('');
     return `${prefix || 'STX'}-${suffix}`;
   }
@@ -192,7 +200,11 @@ export class OndemandBillingService {
   async markInvoicePaid(invoiceId: string, reference: string) {
     return this.prisma.invoice.update({
       where: { id: invoiceId },
-      data: { status: InvoiceStatus.PAID, paystackRef: reference, paidAt: new Date() },
+      data: {
+        status: InvoiceStatus.PAID,
+        paystackRef: reference,
+        paidAt: new Date(),
+      },
     });
   }
 
@@ -372,7 +384,9 @@ export class OndemandBillingService {
     try {
       await this.mail.sendMail(payload);
     } catch (err) {
-      this.logger.error(`On-Demand email to ${payload.toEmail} failed: ${String(err)}`);
+      this.logger.error(
+        `On-Demand email to ${payload.toEmail} failed: ${String(err)}`,
+      );
     }
   }
 

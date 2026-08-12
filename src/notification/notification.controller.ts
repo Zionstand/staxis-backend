@@ -12,7 +12,10 @@ import {
 import { NotificationService } from './notification.service';
 import { PushService } from './push.service';
 import { QueryNotificationsDto } from './dto/query-notifications.dto';
-import { RegisterPushTokenDto, RemovePushTokenDto } from './dto/register-push-token.dto';
+import {
+  RegisterPushTokenDto,
+  RemovePushTokenDto,
+} from './dto/register-push-token.dto';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
@@ -29,7 +32,10 @@ export class NotificationController {
   // status — a past-due user still needs payment-reminder pushes.
   @Post('push-token')
   @SkipSubscriptionCheck()
-  registerPushToken(@CurrentUser() user: any, @Body() dto: RegisterPushTokenDto) {
+  registerPushToken(
+    @CurrentUser() user: any,
+    @Body() dto: RegisterPushTokenDto,
+  ) {
     return this.push.registerToken(user.id, dto.token, dto.platform);
   }
 
@@ -50,12 +56,19 @@ export class NotificationController {
 
   @Get()
   findAll(@CurrentUser() user: any, @Query() dto: QueryNotificationsDto) {
-    return this.notificationService.findForUser(user.id, user.companyId ?? null, dto);
+    return this.notificationService.findForUser(
+      user.id,
+      user.companyId ?? null,
+      dto,
+    );
   }
 
   @Get('unread-count')
   unreadCount(@CurrentUser() user: any) {
-    return this.notificationService.getUnreadCount(user.id, user.companyId ?? null);
+    return this.notificationService.getUnreadCount(
+      user.id,
+      user.companyId ?? null,
+    );
   }
 
   @Patch(':id/read')
@@ -65,7 +78,10 @@ export class NotificationController {
 
   @Patch('read-all')
   markAllAsRead(@CurrentUser() user: any) {
-    return this.notificationService.markAllAsRead(user.id, user.companyId ?? null);
+    return this.notificationService.markAllAsRead(
+      user.id,
+      user.companyId ?? null,
+    );
   }
 
   @Delete(':id')

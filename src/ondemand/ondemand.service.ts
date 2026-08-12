@@ -137,7 +137,9 @@ export class OndemandService {
       companyId = user?.companyId ?? null;
     } else if (!dto.guestEmail) {
       // Guests must leave a way to reach them with the quote.
-      throw new BadRequestException('An email address is required to request a service.');
+      throw new BadRequestException(
+        'An email address is required to request a service.',
+      );
     }
 
     // Snapshot any picked fixed-price tasks as a starting point for the quote.
@@ -167,7 +169,9 @@ export class OndemandService {
             lineTotal: t.fixedPrice ?? 0,
           })),
         },
-        events: { create: { status: ServiceRequestStatus.REQUESTED, actorId: userId } },
+        events: {
+          create: { status: ServiceRequestStatus.REQUESTED, actorId: userId },
+        },
       },
       include: requestInclude,
     });
@@ -211,7 +215,10 @@ export class OndemandService {
     });
     return this.prisma.serviceRequest.findMany({
       where: {
-        OR: [{ userId }, ...(user?.companyId ? [{ companyId: user.companyId }] : [])],
+        OR: [
+          { userId },
+          ...(user?.companyId ? [{ companyId: user.companyId }] : []),
+        ],
       },
       orderBy: { createdAt: 'desc' },
       include: requestInclude,
@@ -238,7 +245,10 @@ export class OndemandService {
 
   getByToken(token: string) {
     return this.prisma.serviceRequest
-      .findUniqueOrThrow({ where: { publicToken: token }, include: requestInclude })
+      .findUniqueOrThrow({
+        where: { publicToken: token },
+        include: requestInclude,
+      })
       .catch(() => {
         throw new NotFoundException('Request not found');
       });
@@ -267,7 +277,9 @@ export class OndemandService {
       where: { publicToken: token },
     });
     if (!request) throw new NotFoundException('Request not found');
-    return this.redactForToken(await this.approve(request.id, request.userId ?? null));
+    return this.redactForToken(
+      await this.approve(request.id, request.userId ?? null),
+    );
   }
 
   async approveForUser(userId: string, id: string) {
@@ -282,12 +294,16 @@ export class OndemandService {
     });
     if (!request) throw new NotFoundException('Request not found');
     if (request.status !== ServiceRequestStatus.QUOTED) {
-      throw new BadRequestException('This request has no quote to approve yet.');
+      throw new BadRequestException(
+        'This request has no quote to approve yet.',
+      );
     }
 
     // Approval is the point the lead becomes a customer: give guests a real
     // account so the invoice that follows has somewhere to land.
-    const account = await this.billing.provisionAccount(this.contactFor(request));
+    const account = await this.billing.provisionAccount(
+      this.contactFor(request),
+    );
 
     return this.prisma.serviceRequest.update({
       where: { id },
@@ -316,7 +332,9 @@ export class OndemandService {
 
   async payRequestByToken(token: string, reference: string) {
     const request = await this.getByToken(token);
-    return this.redactForToken(await this.finalizeRequestPayment(request, reference));
+    return this.redactForToken(
+      await this.finalizeRequestPayment(request, reference),
+    );
   }
 
   /**
@@ -334,7 +352,8 @@ export class OndemandService {
       );
     }
     const due = request.quotedAmount ?? 0;
-    if (due <= 0) throw new BadRequestException('This quote has no amount to pay.');
+    if (due <= 0)
+      throw new BadRequestException('This quote has no amount to pay.');
 
     await this.billing.verifyPayment(reference, due);
 
@@ -357,7 +376,10 @@ export class OndemandService {
           userId: request.userId ?? account.userId,
           companyId: account.companyId,
           events: {
-            create: { status: ServiceRequestStatus.PAID, actorId: account.userId },
+            create: {
+              status: ServiceRequestStatus.PAID,
+              actorId: account.userId,
+            },
           },
         },
         include: requestInclude,
@@ -438,7 +460,10 @@ export class OndemandService {
         message: `Your payment of ₦${due.toLocaleString('en-NG')} for request #${request.requestNumber} was confirmed. We'll begin work shortly.`,
         userId: account.userId,
         companyId: account.companyId,
-        metadata: { requestId: request.id, requestNumber: request.requestNumber },
+        metadata: {
+          requestId: request.id,
+          requestNumber: request.requestNumber,
+        },
       });
     } catch (err) {
       this.logger.error(
@@ -484,10 +509,14 @@ export class OndemandService {
   }
 
   async scope(id: string, dto: ScopeServiceRequestDto, actorId: string) {
-    const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
+    const request = await this.prisma.serviceRequest.findUnique({
+      where: { id },
+    });
     if (!request) throw new NotFoundException('Request not found');
     if (!dto.items.length) {
-      throw new BadRequestException('Add at least one line item to send a quote.');
+      throw new BadRequestException(
+        'Add at least one line item to send a quote.',
+      );
     }
 
     const items = dto.items.map((it) => {
@@ -503,7 +532,9 @@ export class OndemandService {
     const quotedAmount = items.reduce((sum, it) => sum + it.lineTotal, 0);
 
     // Replace any prior draft items with the confirmed quote (frozen snapshot).
-    await this.prisma.serviceRequestItem.deleteMany({ where: { requestId: id } });
+    await this.prisma.serviceRequestItem.deleteMany({
+      where: { requestId: id },
+    });
 
     return this.prisma.serviceRequest.update({
       where: { id },
@@ -652,7 +683,9 @@ export class OndemandService {
   }
 
   async updateCategory(id: string, dto: UpdateCategoryDto) {
-    const exists = await this.prisma.serviceCategory.findUnique({ where: { id } });
+    const exists = await this.prisma.serviceCategory.findUnique({
+      where: { id },
+    });
     if (!exists) throw new NotFoundException('Category not found');
     // Slug intentionally left stable across renames.
     return this.prisma.serviceCategory.update({
@@ -663,7 +696,9 @@ export class OndemandService {
   }
 
   async deleteCategory(id: string) {
-    const exists = await this.prisma.serviceCategory.findUnique({ where: { id } });
+    const exists = await this.prisma.serviceCategory.findUnique({
+      where: { id },
+    });
     if (!exists) throw new NotFoundException('Category not found');
     // Tasks cascade with the category (schema onDelete: Cascade).
     await this.prisma.serviceCategory.delete({ where: { id } });
@@ -713,7 +748,9 @@ export class OndemandService {
   async createOrder(dto: CreateOrderDto, requester: Requester) {
     const userId = requester?.userId ?? null;
     if (!userId && !dto.guestEmail) {
-      throw new BadRequestException('An email address is required to place an order.');
+      throw new BadRequestException(
+        'An email address is required to place an order.',
+      );
     }
 
     const taskIds = dto.items.map((i) => i.taskId);
@@ -760,7 +797,12 @@ export class OndemandService {
         guestPhone: userId ? null : dto.guestPhone,
         guestCompany: userId ? null : dto.guestCompany,
         items: { create: items },
-        events: { create: { status: ServiceOrderStatus.PENDING_PAYMENT, actorId: userId } },
+        events: {
+          create: {
+            status: ServiceOrderStatus.PENDING_PAYMENT,
+            actorId: userId,
+          },
+        },
       },
       include: orderInclude,
     });
@@ -787,7 +829,10 @@ export class OndemandService {
     });
     return this.prisma.serviceOrder.findMany({
       where: {
-        OR: [{ userId }, ...(user?.companyId ? [{ companyId: user.companyId }] : [])],
+        OR: [
+          { userId },
+          ...(user?.companyId ? [{ companyId: user.companyId }] : []),
+        ],
       },
       orderBy: { createdAt: 'desc' },
       include: orderInclude,
@@ -848,7 +893,9 @@ export class OndemandService {
   /** Guest pays through the magic link — same verification, no session needed. */
   async payOrderByToken(token: string, reference: string) {
     const order = await this.getOrderByToken(token);
-    return this.redactForToken(await this.finalizeOrderPayment(order, reference));
+    return this.redactForToken(
+      await this.finalizeOrderPayment(order, reference),
+    );
   }
 
   /**
@@ -892,7 +939,10 @@ export class OndemandService {
           userId: order.userId ?? account.userId,
           companyId: account.companyId,
           events: {
-            create: { status: ServiceOrderStatus.PAID, actorId: account.userId },
+            create: {
+              status: ServiceOrderStatus.PAID,
+              actorId: account.userId,
+            },
           },
         },
         include: orderInclude,
@@ -1039,7 +1089,10 @@ export class OndemandService {
     });
     if (admins.length === 0) return;
 
-    const label = args.kind === 'order' ? `order #${args.number}` : `request #${args.number}`;
+    const label =
+      args.kind === 'order'
+        ? `order #${args.number}`
+        : `request #${args.number}`;
     const metadata =
       args.kind === 'order'
         ? { orderId: args.entityId, orderNumber: args.number }
@@ -1098,7 +1151,9 @@ export class OndemandService {
     const order = await this.prisma.serviceOrder.findUnique({ where: { id } });
     if (!order) throw new NotFoundException('Order not found');
     if (!ORDER_FLOW[order.status].includes(to)) {
-      throw new BadRequestException(`Cannot move a ${order.status} order to ${to}.`);
+      throw new BadRequestException(
+        `Cannot move a ${order.status} order to ${to}.`,
+      );
     }
     return this.prisma.serviceOrder.update({
       where: { id },

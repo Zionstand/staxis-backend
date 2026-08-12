@@ -13,7 +13,10 @@ import {
 } from './dto/ticket.dto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
-import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
+import {
+  NotificationType,
+  RecipientType,
+} from 'src/notification/enums/notification-type.enum';
 
 const ticketSelect = {
   id: true,
@@ -39,8 +42,8 @@ export class TicketService {
   constructor(
     private prisma: PrismaService,
     private mail: MailService,
-    private eventEmitter: EventEmitter2
-  ) { }
+    private eventEmitter: EventEmitter2,
+  ) {}
 
   // ─── Subscriber ────────────────────────────────────────────────────────────
 
@@ -82,16 +85,12 @@ export class TicketService {
     });
 
     // Notify admins async
-    this.notifyAdminsNewTicket(ticket, user).catch(() => { });
+    this.notifyAdminsNewTicket(ticket, user).catch(() => {});
 
     return ticket;
   }
 
-  async getUserTickets(
-    userId: string,
-    status?: TicketStatus,
-    search?: string,
-  ) {
+  async getUserTickets(userId: string, status?: TicketStatus, search?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { companyId: true },
@@ -103,11 +102,11 @@ export class TicketService {
         ...(status ? { status } : {}),
         ...(search
           ? {
-            OR: [
-              { subject: { contains: search, mode: 'insensitive' } },
-              { description: { contains: search, mode: 'insensitive' } },
-            ],
-          }
+              OR: [
+                { subject: { contains: search, mode: 'insensitive' } },
+                { description: { contains: search, mode: 'insensitive' } },
+              ],
+            }
           : {}),
       },
       select: ticketSelect,
@@ -193,7 +192,7 @@ export class TicketService {
     }
 
     // Notify admins of the customer reply
-    this.notifyAdminsUserReply(ticket, user, message.body).catch(() => { });
+    this.notifyAdminsUserReply(ticket, user, message.body).catch(() => {});
 
     return message;
   }
@@ -211,22 +210,24 @@ export class TicketService {
         ...(priority ? { priority: priority as any } : {}),
         ...(search
           ? {
-            OR: [
-              { subject: { contains: search, mode: 'insensitive' } },
-              { company: { name: { contains: search, mode: 'insensitive' } } },
-              {
-                createdBy: {
-                  OR: [
-                    {
-                      firstName: { contains: search, mode: 'insensitive' },
-                    },
-                    { lastName: { contains: search, mode: 'insensitive' } },
-                    { email: { contains: search, mode: 'insensitive' } },
-                  ],
+              OR: [
+                { subject: { contains: search, mode: 'insensitive' } },
+                {
+                  company: { name: { contains: search, mode: 'insensitive' } },
                 },
-              },
-            ],
-          }
+                {
+                  createdBy: {
+                    OR: [
+                      {
+                        firstName: { contains: search, mode: 'insensitive' },
+                      },
+                      { lastName: { contains: search, mode: 'insensitive' } },
+                      { email: { contains: search, mode: 'insensitive' } },
+                    ],
+                  },
+                },
+              ],
+            }
           : {}),
       },
       select: ticketSelect,
@@ -305,7 +306,7 @@ export class TicketService {
 
     // Notify subscriber (only for public replies)
     if (!dto.isInternal) {
-      this.notifyUserReply(ticket, dto.body).catch(() => { });
+      this.notifyUserReply(ticket, dto.body).catch(() => {});
     }
 
     return message;
@@ -338,7 +339,7 @@ export class TicketService {
     });
 
     // Email the subscriber about the status change
-    this.notifyUserStatusChange(updated, dto.status).catch(() => { });
+    this.notifyUserStatusChange(updated, dto.status).catch(() => {});
 
     return updated;
   }
@@ -377,7 +378,7 @@ export class TicketService {
         metadata: { ticketId: ticket.id, status: 'CLOSED', auto: true },
       });
 
-      await this.notifyUserStatusChange(ticket, 'CLOSED').catch(() => { });
+      await this.notifyUserStatusChange(ticket, 'CLOSED').catch(() => {});
     }
 
     return stale.length;

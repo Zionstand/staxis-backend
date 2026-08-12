@@ -38,10 +38,10 @@ export class SubscriptionGuard implements CanActivate {
     if (isPublic) return true;
 
     // Routes explicitly opted out (e.g. payment/verify so expired users can pay)
-    const skipSub = this.reflector.getAllAndOverride<boolean>(SKIP_SUBSCRIPTION_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const skipSub = this.reflector.getAllAndOverride<boolean>(
+      SKIP_SUBSCRIPTION_KEY,
+      [context.getHandler(), context.getClass()],
+    );
     if (skipSub) return true;
 
     // Read-only methods are always allowed (dashboard, ticket list, etc.)
@@ -52,7 +52,10 @@ export class SubscriptionGuard implements CanActivate {
     // would otherwise lock them out. Scoped to ticket creation with a BILLING
     // category so it can't be abused to bypass the gate on other writes.
     const handlerName = context.getHandler().name;
-    if (handlerName === 'createTicket' && request.body?.category === 'BILLING') {
+    if (
+      handlerName === 'createTicket' &&
+      request.body?.category === 'BILLING'
+    ) {
       return true;
     }
 

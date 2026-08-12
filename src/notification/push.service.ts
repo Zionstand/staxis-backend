@@ -6,7 +6,9 @@ import { PrismaService } from '../prisma/prisma.service';
 export class PushService {
   private readonly logger = new Logger(PushService.name);
   // Reads EXPO_ACCESS_TOKEN from the environment if present (optional).
-  private readonly expo = new Expo({ accessToken: process.env.EXPO_ACCESS_TOKEN });
+  private readonly expo = new Expo({
+    accessToken: process.env.EXPO_ACCESS_TOKEN,
+  });
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -56,7 +58,9 @@ export class PushService {
       where: { userId: { in: userIds } },
       select: { token: true },
     });
-    const tokens = rows.map((r) => r.token).filter((t) => Expo.isExpoPushToken(t));
+    const tokens = rows
+      .map((r) => r.token)
+      .filter((t) => Expo.isExpoPushToken(t));
     if (tokens.length === 0) return;
 
     const messages: ExpoPushMessage[] = tokens.map((to) => ({
@@ -85,7 +89,9 @@ export class PushService {
     }
 
     if (invalidTokens.length > 0) {
-      await this.prisma.pushToken.deleteMany({ where: { token: { in: invalidTokens } } });
+      await this.prisma.pushToken.deleteMany({
+        where: { token: { in: invalidTokens } },
+      });
     }
   }
 }

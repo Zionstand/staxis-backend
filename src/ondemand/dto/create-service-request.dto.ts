@@ -9,7 +9,9 @@ import {
 
 export class CreateServiceRequestDto {
   @IsString()
-  @MinLength(5, { message: 'Tell us a little about what you need (min 5 characters).' })
+  @MinLength(5, {
+    message: 'Tell us a little about what you need (min 5 characters).',
+  })
   summary: string;
 
   @IsOptional()

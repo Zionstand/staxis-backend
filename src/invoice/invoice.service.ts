@@ -11,7 +11,7 @@ const BRAND = {
   address: 'Lagos, Nigeria',
   email: process.env.SUPPORT_EMAIL_ADDRESS ?? 'support@staxis.io',
   website: process.env.FRONTEND_URL ?? 'https://staxis.io',
-  accent: '#e11d48',   // primary red
+  accent: '#e11d48', // primary red
   dark: '#0f172a',
   muted: '#64748b',
   light: '#f8fafc',
@@ -75,9 +75,7 @@ export class InvoiceService {
       const chunks: Buffer[] = [];
 
       doc.on('data', (c: Buffer) => chunks.push(c));
-      doc.on('end', () =>
-        resolve(Buffer.concat(chunks).toString('base64')),
-      );
+      doc.on('end', () => resolve(Buffer.concat(chunks).toString('base64')));
       doc.on('error', reject);
 
       const W = 595 - 100; // usable width (A4 minus 2×50 margin)
@@ -99,7 +97,11 @@ export class InvoiceService {
       doc
         .fontSize(8)
         .fillColor('#94a3b8')
-        .text(`${BRAND.address}  ·  ${BRAND.email}  ·  ${BRAND.website}`, 50, 55);
+        .text(
+          `${BRAND.address}  ·  ${BRAND.email}  ·  ${BRAND.website}`,
+          50,
+          55,
+        );
 
       doc.fillColor('#ffffff').fontSize(8).text(BRAND.rc, 50, 68);
 
@@ -124,9 +126,7 @@ export class InvoiceService {
         );
 
       // ── PAID stamp ────────────────────────────────────────────────────────
-      doc
-        .rect(440, invoiceTop, 105, 36)
-        .fillAndStroke('#dcfce7', '#16a34a');
+      doc.rect(440, invoiceTop, 105, 36).fillAndStroke('#dcfce7', '#16a34a');
 
       doc
         .font('Helvetica-Bold')
@@ -165,17 +165,35 @@ export class InvoiceService {
       // Right: Invoice details
       const rightX = 380;
       const rows: [string, string][] = [
-        ['Invoice Date:', data.paidAt.toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' })],
+        [
+          'Invoice Date:',
+          data.paidAt.toLocaleDateString('en-NG', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }),
+        ],
         ['Invoice No.:', `INV-${String(data.invoiceNumber).padStart(6, '0')}`],
         ['Billing Cycle:', cycleLabel],
-        ['Service Period:', `${data.paidAt.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })}`],
+        [
+          'Service Period:',
+          `${data.paidAt.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })}`,
+        ],
         ['Reference:', data.paystackRef],
       ];
 
       rows.forEach(([label, value], i) => {
         const y = metaTop + i * 16;
-        doc.font('Helvetica-Bold').fontSize(8).fillColor(BRAND.muted).text(label, rightX, y, { width: 90, align: 'right' });
-        doc.font('Helvetica').fontSize(8).fillColor(BRAND.dark).text(value, rightX + 95, y, { width: 120 });
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(8)
+          .fillColor(BRAND.muted)
+          .text(label, rightX, y, { width: 90, align: 'right' });
+        doc
+          .font('Helvetica')
+          .fontSize(8)
+          .fillColor(BRAND.dark)
+          .text(value, rightX + 95, y, { width: 120 });
       });
 
       // ── Line items table ──────────────────────────────────────────────────
@@ -196,13 +214,10 @@ export class InvoiceService {
         doc.font('Helvetica').fontSize(9).fillColor(BRAND.dark);
         doc.text(plan.name, 60, rowY + 8);
         doc.text(cycleLabel, 310, rowY + 8, { width: 80, align: 'center' });
-        doc
-          .text(
-            `₦${plan.price.toLocaleString('en-NG')}`,
-            440,
-            rowY + 8,
-            { width: 100, align: 'right' },
-          );
+        doc.text(`₦${plan.price.toLocaleString('en-NG')}`, 440, rowY + 8, {
+          width: 100,
+          align: 'right',
+        });
         rowY += 26;
       });
 
@@ -213,9 +228,24 @@ export class InvoiceService {
       const totalsX = 380;
 
       if (data.discount > 0) {
-        this.totalRow(doc, 'Subtotal', `₦${data.subtotal.toLocaleString('en-NG')}`, totalsX, rowY, false);
+        this.totalRow(
+          doc,
+          'Subtotal',
+          `₦${data.subtotal.toLocaleString('en-NG')}`,
+          totalsX,
+          rowY,
+          false,
+        );
         rowY += 22;
-        this.totalRow(doc, 'Bundle Discount', `-₦${data.discount.toLocaleString('en-NG')}`, totalsX, rowY, false, '#16a34a');
+        this.totalRow(
+          doc,
+          'Bundle Discount',
+          `-₦${data.discount.toLocaleString('en-NG')}`,
+          totalsX,
+          rowY,
+          false,
+          '#16a34a',
+        );
         rowY += 22;
         doc.rect(totalsX, rowY, W - (totalsX - 50), 1).fill(BRAND.border);
         rowY += 8;
@@ -268,12 +298,10 @@ export class InvoiceService {
 
       doc
         .fontSize(8)
-        .text(
-          `Questions? Contact us at ${BRAND.email}`,
-          50,
-          footerY + 28,
-          { width: W, align: 'center' },
-        );
+        .text(`Questions? Contact us at ${BRAND.email}`, 50, footerY + 28, {
+          width: W,
+          align: 'center',
+        });
 
       doc
         .font('Helvetica-Bold')
