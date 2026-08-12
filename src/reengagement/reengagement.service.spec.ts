@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument --
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment --
  * The Prisma and Mailjet clients are hand-stubbed here rather than typed against
  * the generated client: these tests exist to pin the dispatch behaviour (what is
  * sent, claimed and released), and mirroring Prisma's full delegate types would
@@ -52,7 +52,7 @@ const userDueForStep3 = {
   email: 'ada@example.com',
   createdAt: daysAgo(4), // day 4 → step 3
   companyId: 'co-1',
-  company: { name: 'Ada Logistics', selectedPlans: [] },
+  company: { name: 'Ada Logistics', industry: 'Logistics', selectedPlans: [] },
 };
 
 describe('dry run', () => {
@@ -126,6 +126,48 @@ describe('dry run', () => {
     expect(result.candidates).toBe(1);
     expect(result.sent).toBe(0);
     expect(result.preview).toHaveLength(0);
+  });
+});
+
+describe('onboarding stage detection', () => {
+  const stageOf = async (company: any) => {
+    const { service, mail } = buildService([
+      { ...userDueForStep3, company, companyId: company ? 'co-1' : null },
+    ]);
+    await service.runStalledOnboarding();
+    return mail.sendMail.mock.calls[0][0] as { subject: string; html: string };
+  };
+
+  it('treats a fully onboarded company as the plan stage', async () => {
+    const mailed = await stageOf({
+      name: 'Ada Logistics',
+      industry: 'Logistics',
+      selectedPlans: [],
+    });
+
+    expect(mailed.html).toContain('Ada Logistics');
+    expect(mailed.html).toContain('choosing which services');
+  });
+
+  it('treats no company at all as the company stage', async () => {
+    const mailed = await stageOf(null);
+
+    expect(mailed.html).toContain('have not told us about your business');
+  });
+
+  it('treats a payment-created placeholder as the company stage', async () => {
+    // payment.service builds these when someone pays before onboarding: name
+    // is the user's own full name, every other field null.
+    const mailed = await stageOf({
+      name: 'Ada Okoye',
+      industry: null,
+      selectedPlans: [],
+    });
+
+    expect(mailed.html).toContain('have not told us about your business');
+    // Must not address the person's own name as though it were their business.
+    expect(mailed.html).not.toContain('Ada Okoye');
+    expect(mailed.html).not.toContain('choosing which services');
   });
 });
 

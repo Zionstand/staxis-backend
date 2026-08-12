@@ -74,6 +74,24 @@ const PRIMARY_USER_SELECT = {
   email: true,
 } as const;
 
+/**
+ * A company row no longer proves the onboarding company step was completed.
+ * `payment.service` auto-creates a placeholder when someone pays before
+ * onboarding — name taken from the user's own full name, every other field
+ * left null — so the real form can overwrite it later.
+ *
+ * `industry` is required by CreateCompanyDto and null on a placeholder, which
+ * makes it the reliable discriminator. Without this, a paid-but-not-onboarded
+ * user is told "You have set up <their own name> already. The last step is
+ * choosing which services you want" — wrong step, and addressed to a person's
+ * name as though it were their business.
+ */
+function onboardedCompany<T extends { industry: string | null }>(
+  company: T | null | undefined,
+): T | null {
+  return company?.industry ? company : null;
+}
+
 /** Fictional data for sample sends — never sourced from a real record. */
 const SAMPLE = {
   firstName: 'Tomiwa',
@@ -246,7 +264,9 @@ export class ReengagementService {
         ...PRIMARY_USER_SELECT,
         createdAt: true,
         companyId: true,
-        company: { select: { name: true, selectedPlans: true } },
+        company: {
+          select: { name: true, industry: true, selectedPlans: true },
+        },
       },
     });
 
@@ -272,7 +292,8 @@ export class ReengagementService {
           companyName: user.company?.name ?? null,
         },
         () => {
-          const stage: OnboardingStage = user.company ? 'plan' : 'company';
+          const onboarded = onboardedCompany(user.company);
+          const stage: OnboardingStage = onboarded ? 'plan' : 'company';
 
           return {
             subject: stalledOnboardingSubject(step, stage),
@@ -280,7 +301,7 @@ export class ReengagementService {
               firstName: user.firstName,
               stage,
               step,
-              companyName: user.company?.name,
+              companyName: onboarded?.name ?? null,
               onboardingUrl: this.frontendUrl('/onboarding'),
               unsubscribeUrl: this.unsubscribeUrl(user.id),
             }),
@@ -754,7 +775,14 @@ export class ReengagementService {
           emailVerified: true,
           marketingOptOut: true,
           createdAt: true,
-          company: { select: { id: true, name: true, companyPhone: true } },
+          company: {
+            select: {
+              id: true,
+              name: true,
+              industry: true,
+              companyPhone: true,
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -823,7 +851,9 @@ export class ReengagementService {
         optedOut: u.marketingOptOut,
         phone: u.phoneNumber ?? u.company?.companyPhone ?? null,
         companyName: u.company?.name ?? null,
-        stage: u.company ? 'plan' : 'company',
+        stage: onboardedCompany(u.company) ? 'plan' : 'company',
+        /** True when the company row is a payment-created placeholder. */
+        placeholderCompany: !!u.company && !onboardedCompany(u.company),
         daysStalled: daysSince(u.createdAt, now),
       })),
       lapsed: lapsed.map((c) => ({

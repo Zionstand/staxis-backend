@@ -3,7 +3,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { generateCompanyId } from 'src/utils/company.util';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
 import { MailService } from 'src/mail/mail.service';
 import { InvoiceService } from 'src/invoice/invoice.service';
@@ -11,10 +13,7 @@ import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
 import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
-import {
-  NotificationType,
-  RecipientType,
-} from 'src/notification/enums/notification-type.enum';
+import { NotificationType, RecipientType } from 'src/notification/enums/notification-type.enum';
 import { computePeriodAmount } from 'src/utils/billing-cycle';
 
 @Injectable()
@@ -142,7 +141,7 @@ export class PaymentService {
       },
     );
 
-    const body = await res.json();
+    const body = (await res.json()) as any;
 
     if (!res.ok) {
       throw new BadRequestException(
@@ -165,8 +164,32 @@ export class PaymentService {
     });
 
     if (!user) throw new NotFoundException('User not found');
-    if (!user.companyId || !user.company) {
-      throw new BadRequestException('Company not found');
+
+    let companyId = user.companyId;
+    let company = user.company;
+
+    // A guest who picked a plan before finishing onboarding has no company
+    // yet — onboarding only creates one at the "Company info" step. Rather
+    // than block payment on that, create a lightweight placeholder here so
+    // the purchase is never lost waiting on unrelated business details.
+    // `OnboardingService.createCompany` already has an "update if
+    // `user.companyId` exists" branch, so filling in the real company later
+    // just overwrites this placeholder.
+    if (!companyId || !company) {
+      const name = `${user.firstName} ${user.lastName}`.trim() || user.username;
+      company = await this.prisma.company.create({
+        data: {
+          name,
+          slug: slugify(name, { lower: true, strict: true }),
+          companyID: generateCompanyId(name),
+          amount: 0,
+        },
+      });
+      companyId = company.id;
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { companyId },
+      });
     }
 
     // Prevent duplicate processing
@@ -198,7 +221,11 @@ export class PaymentService {
     const effectivePlanIds =
       dto.mode === 'merge'
         ? await this.mergePlanSelection(
-            user.company.selectedPlans,
+            // The local `company`, not `user.company`: a first-time buyer's
+            // company is created a few lines above, so `user.company` is still
+            // null here. A placeholder starts with no plans, which makes merge
+            // mode correctly collapse to just what they bought.
+            company.selectedPlans,
             dto.selectedPlans,
           )
         : dto.selectedPlans;
@@ -234,7 +261,7 @@ export class PaymentService {
 
     // 5. Update company subscription details
     await this.prisma.company.update({
-      where: { id: user.companyId },
+      where: { id: companyId },
       data: {
         status: 'ACTIVE',
         paymentVerified: true,
@@ -260,20 +287,16 @@ export class PaymentService {
       title: 'Payment Successful',
       message: `Your payment of ₦${dto.amount.toLocaleString()} was confirmed. Subscription is now active.`,
       userId,
-      companyId: user.companyId,
+      companyId,
       recipientType: RecipientType.USER,
-      metadata: {
-        reference: dto.reference,
-        amount: dto.amount,
-        plans: planNames,
-      },
+      metadata: { reference: dto.reference, amount: dto.amount, plans: planNames },
     });
 
     this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
       type: NotificationType.PLAN_SUBSCRIBED,
       title: 'Subscription Activated',
       message: `Your company is now subscribed to: ${effectivePlanNames.join(', ')}.`,
-      companyId: user.companyId,
+      companyId,
       recipientType: RecipientType.USER,
       metadata: {
         plans: effectivePlanIds,
@@ -290,7 +313,7 @@ export class PaymentService {
         status: 'Paid',
         paystackRef: dto.reference,
         type: cycle === 'monthly' ? 'subscription' : 'one_time',
-        companyId: user.companyId,
+        companyId,
       },
     });
 
@@ -326,7 +349,7 @@ export class PaymentService {
     let invoiceNumber = 0;
     try {
       const invoice = await this.invoiceService.createInvoiceRecord({
-        companyId: user.companyId,
+        companyId,
         planNames,
         subtotal,
         discount: dto.discountAmount ?? 0,
@@ -338,8 +361,8 @@ export class PaymentService {
       invoiceNumber = invoice.invoiceNumber;
       invoicePdfBase64 = await this.invoiceService.generatePdfBase64({
         invoiceNumber,
-        companyName: user.company.name,
-        companyAddress: user.company.address ?? null,
+        companyName: company.name,
+        companyAddress: company.address ?? null,
         companyEmail: user.email,
         planNames,
         planPrices: purchasedPlans.map((p) => ({
@@ -364,7 +387,7 @@ export class PaymentService {
       subject: `Your Staxis Subscription is Active | Payment Confirmed`,
       html: PaymentConfirmationEmail({
         firstName: user.firstName,
-        companyName: user.company.name,
+        companyName: company.name,
         planNames,
         amount: dto.amount,
         billingCycle: cycle,
@@ -382,12 +405,12 @@ export class PaymentService {
     });
 
     await this.mail.sendAdminMail({
-      subject: `New Payment Received | ${user.company.name} (${cycleLabel})`,
+      subject: `New Payment Received | ${company.name} (${cycleLabel})`,
       html: AdminPaymentNotificationEmail({
         userFirstName: user.firstName,
         userLastName: user.lastName,
         userEmail: user.email,
-        companyName: user.company.name,
+        companyName: company.name,
         planNames,
         amount: dto.amount,
         billingCycle: cycle,
@@ -396,9 +419,6 @@ export class PaymentService {
       }),
     });
 
-    return {
-      message: 'Payment verified and subscription activated',
-      user: updatedUser,
-    };
+    return { message: 'Payment verified and subscription activated', user: updatedUser };
   }
 }
