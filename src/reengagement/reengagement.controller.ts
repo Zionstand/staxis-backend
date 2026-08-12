@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
@@ -8,6 +9,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { SendSampleDto } from './dto/send-sample.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
 import { Public } from 'src/decorators/public.decorator';
@@ -103,6 +105,21 @@ export class ReengagementAdminController {
   async digest() {
     await this.reengagement.sendAdminDigest();
     return { message: 'Digest sent' };
+  }
+
+  /**
+   * Mails the templates, rendered with dummy data, to one nominated address.
+   * Reads no customer records and writes no log rows, so it is safe to run as
+   * often as the copy changes. Omit `campaign`/`step` to receive every variant.
+   */
+  @Post('sample')
+  @HttpCode(HttpStatus.OK)
+  @RequirePosition('SUPER_ADMIN')
+  sample(@Body() dto: SendSampleDto) {
+    return this.reengagement.sendSamples(dto.to, {
+      campaign: dto.campaign,
+      step: dto.step,
+    });
   }
 }
 

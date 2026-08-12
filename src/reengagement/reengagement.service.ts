@@ -74,6 +74,16 @@ const PRIMARY_USER_SELECT = {
   email: true,
 } as const;
 
+/** Fictional data for sample sends — never sourced from a real record. */
+const SAMPLE = {
+  firstName: 'Tomiwa',
+  companyName: 'Sample Company Ltd',
+  planNames: ['Web Presence — Growth', 'IT Support — Business'],
+  amount: 1_080_000,
+  billingCycle: 'monthly',
+  lapsedOn: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+};
+
 @Injectable()
 export class ReengagementService {
   private readonly logger = new Logger(ReengagementService.name);
@@ -519,6 +529,134 @@ export class ReengagementService {
         `Failed to release drip claim ${campaign}/${userId}/${step}: ${err}`,
       );
     }
+  }
+
+  // ── Samples ───────────────────────────────────────────────────────────────
+
+  /**
+   * Renders the campaign templates with dummy data and mails them to one
+   * nominated address. Touches no customer record and writes no log row, so
+   * copy and rendering can be reviewed in a real inbox — which is the only
+   * place client quirks (Gmail clipping, Outlook table handling) actually show
+   * up — without any risk of reaching a real recipient.
+   */
+  async sendSamples(
+    to: string,
+    only: { campaign?: Campaign; step?: number } = {},
+  ): Promise<{ to: string; sent: number; failed: number; items: string[] }> {
+    const variants = this.sampleVariants().filter(
+      (v) =>
+        (!only.campaign || v.campaign === only.campaign) &&
+        (only.step === undefined || v.step === only.step),
+    );
+
+    const items: string[] = [];
+    let sent = 0;
+    let failed = 0;
+
+    for (const v of variants) {
+      // Prefixed so a sample can never be mistaken for real mail in the
+      // reviewer's inbox — the live subject follows immediately after.
+      const ok = await this.mail.sendMail({
+        toEmail: to,
+        toName: SAMPLE.firstName,
+        subject: `[SAMPLE] ${v.subject}`,
+        html: v.html,
+      });
+
+      if (ok) sent++;
+      else failed++;
+      items.push(
+        `${v.campaign} step ${v.step}${v.note ? ` (${v.note})` : ''} — ${ok ? 'sent' : 'FAILED'}`,
+      );
+    }
+
+    this.logger.log(`Sent ${sent} sample email(s) to ${to} (${failed} failed)`);
+    return { to, sent, failed, items };
+  }
+
+  /**
+   * Every renderable variant, derived from CAMPAIGN_STEPS so a new step is
+   * automatically previewable rather than silently missing from samples.
+   */
+  private sampleVariants(): {
+    campaign: Campaign;
+    step: number;
+    note?: string;
+    subject: string;
+    html: string;
+  }[] {
+    const unsubscribeUrl = this.unsubscribeUrl('sample-user-id');
+    const payUrl = this.frontendUrl('/billing');
+
+    const abandoned = CAMPAIGN_STEPS[CAMPAIGN.ABANDONED_CHECKOUT].map(
+      (step) => {
+        // Only step 14+ changes on this flag, so exercise the trial pivot there
+        // and the payment CTA everywhere else.
+        const offerTrial = step === 14;
+        return {
+          campaign: CAMPAIGN.ABANDONED_CHECKOUT,
+          step,
+          note: offerTrial ? 'free-trial pivot' : undefined,
+          subject: abandonedCheckoutSubject(
+            step,
+            SAMPLE.companyName,
+            offerTrial,
+          ),
+          html: AbandonedCheckoutEmail({
+            firstName: SAMPLE.firstName,
+            companyName: SAMPLE.companyName,
+            planNames: SAMPLE.planNames,
+            amount: SAMPLE.amount,
+            billingCycle: SAMPLE.billingCycle,
+            step,
+            offerTrial,
+            payUrl,
+            trialUrl: this.frontendUrl('/onboarding?step=plan&trial=1'),
+            unsubscribeUrl,
+          }),
+        };
+      },
+    );
+
+    const stalled = CAMPAIGN_STEPS[CAMPAIGN.STALLED_ONBOARDING].map(
+      (step, i) => {
+        // Alternate the stage so both wordings appear across the set.
+        const stage: OnboardingStage = i % 2 === 0 ? 'company' : 'plan';
+        return {
+          campaign: CAMPAIGN.STALLED_ONBOARDING,
+          step,
+          note: `${stage} stage`,
+          subject: stalledOnboardingSubject(step, stage),
+          html: StalledOnboardingEmail({
+            firstName: SAMPLE.firstName,
+            stage,
+            step,
+            companyName: stage === 'plan' ? SAMPLE.companyName : null,
+            onboardingUrl: this.frontendUrl('/onboarding'),
+            unsubscribeUrl,
+          }),
+        };
+      },
+    );
+
+    const winback = CAMPAIGN_STEPS[CAMPAIGN.WINBACK].map((step) => ({
+      campaign: CAMPAIGN.WINBACK,
+      step,
+      subject: winbackSubject(step, SAMPLE.companyName),
+      html: WinbackEmail({
+        firstName: SAMPLE.firstName,
+        companyName: SAMPLE.companyName,
+        planNames: SAMPLE.planNames,
+        amount: SAMPLE.amount,
+        lapsedOn: SAMPLE.lapsedOn,
+        step,
+        renewUrl: payUrl,
+        unsubscribeUrl,
+      }),
+    }));
+
+    return [...abandoned, ...stalled, ...winback];
   }
 
   // ── Unsubscribe ───────────────────────────────────────────────────────────

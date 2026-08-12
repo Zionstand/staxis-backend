@@ -41,7 +41,13 @@ export const WinbackEmail = ({
 
   const copy: Record<
     number,
-    { banner: string; color: string; title: string; lead: string; extra: string }
+    {
+      banner: string;
+      color: string;
+      title: string;
+      lead: string;
+      extra: string;
+    }
   > = {
     3: {
       banner: '&#128274;&nbsp;&nbsp;Access to your account has stopped',
@@ -57,7 +63,7 @@ export const WinbackEmail = ({
       lead: `It has been two weeks since <strong>${companyName}</strong> lapsed. If the service was not delivering what you expected, or the plan was more than you needed, we would rather fix that than lose you quietly.`,
       extra: `
         <p style="margin:0 0 28px 0;font-size:14px;color:#475569;line-height:1.7;">
-          We can move you to a smaller plan, change your billing cycle, or talk through what went wrong. Reply to this email and a real person will get back to you — or renew below if you simply need the access back.
+          We can move you to a smaller plan, change your billing cycle, or talk through what went wrong. Reply to this email and a real person will get back to you, or renew below if you simply need the access back.
         </p>`,
     },
     45: {
