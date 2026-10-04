@@ -2,13 +2,19 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from 'generated/prisma/client';
 
 function buildAdapter() {
-  const url = process.env.DATABASE_URL ?? '';
+  const url = new URL(process.env.DATABASE_URL ?? '');
+  if (
+    url.searchParams.get('sslmode') === 'require' ||
+    url.searchParams.get('sslmode') === 'prefer'
+  ) {
+    url.searchParams.set('sslmode', 'verify-full');
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pool } = require('pg');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { PrismaPg } = require('@prisma/adapter-pg');
-  const pool = new Pool({ connectionString: url });
+  const pool = new Pool({ connectionString: url.toString() });
   return new PrismaPg(pool);
 }
 

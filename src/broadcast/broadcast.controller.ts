@@ -30,19 +30,25 @@ export class BroadcastController {
 
   /**
    * Recipient list. Pass ?trackIds=id1&trackIds=id2 to filter by tracks.
-   * Omit trackIds to get all users.
+   * Pass ?includeOnDemand=true to include users with paid on-demand orders.
+   * Omit all filters to get all users.
    */
   @Get('recipients')
   getRecipients(
     @Query('search') search?: string,
     @Query('trackIds') trackIds?: string | string[],
+    @Query('includeOnDemand') includeOnDemand?: string,
   ) {
     const ids = trackIds
       ? Array.isArray(trackIds)
         ? trackIds
         : [trackIds]
       : undefined;
-    return this.broadcastService.getRecipients(search, ids);
+    return this.broadcastService.getRecipients(
+      search,
+      ids,
+      includeOnDemand === 'true',
+    );
   }
 
   @Post()

@@ -517,13 +517,20 @@ export class ReengagementService {
     companyId: string | null,
     email: string,
   ): Promise<boolean> {
+    const existing = await this.prisma.dripEmailLog.findFirst({
+      where: { campaign, userId, step },
+      select: { id: true },
+    });
+    if (existing) return false;
+
     try {
       await this.prisma.dripEmailLog.create({
         data: { campaign, userId, step, companyId, email },
       });
       return true;
     } catch {
-      // Unique violation — another run or replica already owns this slot.
+      // Unique violation — another replica claimed this slot between our check
+      // and write. Safe to skip.
       return false;
     }
   }

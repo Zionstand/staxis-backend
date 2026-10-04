@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsOptional,
   IsString,
   IsUUID,
@@ -38,6 +39,10 @@ export class CreateBroadcastDto {
   @IsArray()
   @IsUUID('4', { each: true })
   targetTrackIds?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  includeOnDemand?: boolean;
 
   @IsOptional()
   @IsArray()

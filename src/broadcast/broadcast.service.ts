@@ -24,21 +24,24 @@ export class BroadcastService {
    * Return CLIENT users for recipient selection.
    * When trackIds are provided, returns only users whose company has a
    * verified subscription in at least one of those tracks (union).
-   * When trackIds is empty/absent, returns all non-deleted CLIENT users.
+   * When includeOnDemand is true, includes users who have at least one
+   * paid ServiceOrder or ServiceRequest.
+   * When neither filter is set, returns all non-deleted CLIENT users.
    */
-  async getRecipients(search?: string, trackIds?: string[]) {
-    // Build the company filter when specific tracks are requested
-    let companyIdFilter: { in: string[] } | undefined;
+  async getRecipients(
+    search?: string,
+    trackIds?: string[],
+    includeOnDemand?: boolean,
+  ) {
+    let userIdSets: string[][] = [];
 
     if (trackIds?.length) {
-      // 1. Find all plan IDs belonging to the requested tracks
       const plans = await this.prisma.plan.findMany({
         where: { trackId: { in: trackIds } },
         select: { id: true },
       });
       const planIds = plans.map((p) => p.id);
 
-      // 2. Find companies that have ≥1 of those plans AND have paid
       const companies = await this.prisma.company.findMany({
         where: {
           selectedPlans: { hasSome: planIds },
@@ -46,14 +49,48 @@ export class BroadcastService {
         },
         select: { id: true },
       });
-      companyIdFilter = { in: companies.map((c) => c.id) };
+      const companyIds = companies.map((c) => c.id);
+
+      const trackUsers = await this.prisma.user.findMany({
+        where: { isDeleted: false, role: 'CLIENT', companyId: { in: companyIds } },
+        select: { id: true },
+      });
+      userIdSets.push(trackUsers.map((u) => u.id));
     }
+
+    if (includeOnDemand) {
+      const [orderUsers, requestUsers] = await Promise.all([
+        this.prisma.serviceOrder.findMany({
+          where: { status: 'PAID', userId: { not: null } },
+          select: { userId: true },
+          distinct: ['userId'],
+        }),
+        this.prisma.serviceRequest.findMany({
+          where: { status: 'PAID', userId: { not: null } },
+          select: { userId: true },
+          distinct: ['userId'],
+        }),
+      ]);
+      const onDemandIds = [
+        ...new Set([
+          ...orderUsers.map((o) => o.userId!),
+          ...requestUsers.map((r) => r.userId!),
+        ]),
+      ];
+      userIdSets.push(onDemandIds);
+    }
+
+    // Union all segment user IDs; when no filter is active, fetch everyone.
+    const hasFilters = userIdSets.length > 0;
+    const mergedIds = hasFilters
+      ? [...new Set(userIdSets.flat())]
+      : undefined;
 
     const users = await this.prisma.user.findMany({
       where: {
         isDeleted: false,
         role: 'CLIENT',
-        ...(companyIdFilter ? { companyId: companyIdFilter } : {}),
+        ...(mergedIds ? { id: { in: mergedIds } } : {}),
         ...(search
           ? {
               OR: [
@@ -85,6 +122,10 @@ export class BroadcastService {
     });
     const planTrackMap = new Map(allPlans.map((p) => [p.id, p.track]));
 
+    const onDemandUserIds = includeOnDemand
+      ? new Set(userIdSets.at(-1) ?? [])
+      : new Set<string>();
+
     const enriched = users.map((u) => {
       const subscribedTrackMap = new Map<
         string,
@@ -103,6 +144,7 @@ export class BroadcastService {
         email: u.email,
         company: u.company ? { name: u.company.name } : null,
         tracks: Array.from(subscribedTrackMap.values()),
+        isOnDemandCustomer: onDemandUserIds.has(u.id),
       };
     });
 
@@ -136,6 +178,7 @@ export class BroadcastService {
         content: dto.content,
         recipientCount: users.length,
         targetTrackIds: dto.targetTrackIds ?? [],
+        includeOnDemand: dto.includeOnDemand ?? false,
         ...(adminId ? { sentById: adminId } : {}),
       },
     });

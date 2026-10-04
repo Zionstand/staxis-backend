@@ -10,12 +10,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { OndemandService } from './ondemand.service';
 import { CreateServiceRequestDto } from './dto/create-service-request.dto';
 import { CreateOrderDto, PayOrderDto } from './dto/order.dto';
 
-// Public + authenticated client surface for On-Demand services. No SubscriptionGuard
-// here — On-Demand is explicitly for lapsed/guest users, so it must never be gated.
+@SkipSubscriptionCheck()
 @Controller('services')
 export class OndemandController {
   constructor(private readonly ondemand: OndemandService) {}

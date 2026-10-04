@@ -767,8 +767,9 @@ model Broadcast {
   subject        String
   content        String    @db.Text // HTML email body
   recipientCount Int       @default(0)
-  targetTrackIds String[]  // empty = All Users; otherwise IDs of targeted tracks
-  sentAt         DateTime  @default(now())
+  targetTrackIds  String[]  // empty = All Users; otherwise IDs of targeted tracks
+  includeOnDemand Boolean   @default(false)
+  sentAt          DateTime  @default(now())
   sentById       String?
   sentBy         User?     @relation("SentBroadcasts", fields: [sentById], references: [id])
   deletedAt      DateTime? // soft delete — null means visible
