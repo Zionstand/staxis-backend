@@ -9,9 +9,15 @@ import {
   RecipientType,
 } from 'src/notification/enums/notification-type.enum';
 import { TicketService } from 'src/ticket/ticket.service';
+import {
+  InvoiceStatus,
+  ServiceOrderStatus,
+  ServiceRequestStatus,
+} from 'generated/prisma/enums';
 
 const GRACE_PERIOD_DAYS = 7;
 const TICKET_INACTIVITY_HOURS = 72;
+const RECONCILE_STALE_MINUTES = 30;
 
 function gracePeriodDate(from: Date): Date {
   const d = new Date(from);
@@ -346,5 +352,238 @@ export class SchedulerService {
     } catch (err) {
       this.logger.error(`Failed to purge old notifications: ${err}`);
     }
+  }
+
+  /**
+   * Runs every 30 minutes.
+   * Reconciles on-demand payments that Paystack collected but the backend
+   * never verified — e.g. the frontend callback failed, the user closed the
+   * tab, or SubscriptionGuard blocked the verify endpoint (now fixed).
+   *
+   * Fetches the last 24 hours of successful Paystack transactions, filters
+   * out references already recorded, and matches the remainder against stale
+   * PENDING_PAYMENT orders or INVOICED requests by customer email + amount.
+   */
+  @Cron(CronExpression.EVERY_30_MINUTES)
+  async reconcileOnDemandPayments() {
+    try {
+      const reconciled = await this.doReconcile();
+      if (reconciled > 0) {
+        this.logger.log(`Reconciled ${reconciled} on-demand payment(s)`);
+      }
+    } catch (err) {
+      this.logger.error(`Payment reconciliation failed: ${err}`);
+    }
+  }
+
+  private async doReconcile(): Promise<number> {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const staleThreshold = new Date(
+      Date.now() - RECONCILE_STALE_MINUTES * 60 * 1000,
+    );
+
+    const paystackTxns = await this.fetchRecentPaystackTransactions(since);
+    if (!paystackTxns.length) return 0;
+
+    const existingRefs = new Set(
+      (
+        await this.prisma.transaction.findMany({
+          where: {
+            paystackRef: { in: paystackTxns.map((t) => t.reference) },
+          },
+          select: { paystackRef: true },
+        })
+      ).map((t) => t.paystackRef),
+    );
+
+    const unreconciled = paystackTxns.filter(
+      (t) => !existingRefs.has(t.reference),
+    );
+    if (!unreconciled.length) return 0;
+
+    const staleOrders = await this.prisma.serviceOrder.findMany({
+      where: {
+        status: ServiceOrderStatus.PENDING_PAYMENT,
+        createdAt: { lt: staleThreshold },
+        paystackRef: null,
+      },
+      include: {
+        user: { select: { email: true } },
+        items: true,
+      },
+    });
+
+    const staleRequests = await this.prisma.serviceRequest.findMany({
+      where: {
+        status: ServiceRequestStatus.INVOICED,
+        createdAt: { lt: staleThreshold },
+      },
+      include: {
+        user: { select: { email: true } },
+        items: true,
+      },
+    });
+
+    let count = 0;
+
+    for (const txn of unreconciled) {
+      const email = txn.customer?.email?.toLowerCase();
+      const amountNaira = txn.amount / 100;
+      if (!email) continue;
+
+      const order = staleOrders.find(
+        (o) =>
+          Math.round(o.total * 100) === txn.amount &&
+          (o.user?.email?.toLowerCase() === email ||
+            o.guestEmail?.toLowerCase() === email),
+      );
+
+      if (order) {
+        try {
+          await this.settleOrder(order, txn.reference, amountNaira);
+          count++;
+          this.logger.log(
+            `Reconciled order #${order.orderNumber} (${txn.reference})`,
+          );
+        } catch (err) {
+          this.logger.error(
+            `Failed to reconcile order #${order.orderNumber}: ${err}`,
+          );
+        }
+        continue;
+      }
+
+      const request = staleRequests.find(
+        (r) =>
+          r.quotedAmount &&
+          Math.round(r.quotedAmount * 100) === txn.amount &&
+          (r.user?.email?.toLowerCase() === email ||
+            r.guestEmail?.toLowerCase() === email),
+      );
+
+      if (request) {
+        try {
+          await this.settleRequest(request, txn.reference);
+          count++;
+          this.logger.log(
+            `Reconciled request #${request.requestNumber} (${txn.reference})`,
+          );
+        } catch (err) {
+          this.logger.error(
+            `Failed to reconcile request #${request.requestNumber}: ${err}`,
+          );
+        }
+      }
+    }
+
+    return count;
+  }
+
+  private async fetchRecentPaystackTransactions(
+    since: Date,
+  ): Promise<
+    { reference: string; amount: number; customer: { email: string } }[]
+  > {
+    const from = since.toISOString();
+    const res = await fetch(
+      `https://api.paystack.co/transaction?status=success&from=${encodeURIComponent(from)}&perPage=200`,
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+          'Content-Type': 'application/json',
+        },
+      },
+    );
+    if (!res.ok) return [];
+    const body = await res.json();
+    return body?.data ?? [];
+  }
+
+  private async settleOrder(
+    order: { id: string; orderNumber: number; total: number; userId: string | null; companyId: string | null },
+    reference: string,
+    _amount: number,
+  ) {
+    await this.prisma.$transaction([
+      this.prisma.serviceOrder.update({
+        where: { id: order.id },
+        data: {
+          status: ServiceOrderStatus.PAID,
+          paystackRef: reference,
+          paidAt: new Date(),
+          events: {
+            create: {
+              status: ServiceOrderStatus.PAID,
+              note: 'Auto-reconciled from Paystack',
+            },
+          },
+        },
+      }),
+      this.prisma.transaction.create({
+        data: {
+          amount: order.total,
+          description: `On-Demand order #${order.orderNumber} (reconciled)`,
+          status: 'Paid',
+          type: 'one_time',
+          paystackRef: reference,
+          companyId: order.companyId ?? '',
+        },
+      }),
+    ]);
+  }
+
+  private async settleRequest(
+    request: { id: string; requestNumber: number; quotedAmount: number | null; userId: string | null; companyId: string | null },
+    reference: string,
+  ) {
+    const amount = request.quotedAmount ?? 0;
+
+    const existingInvoice = await this.prisma.invoice.findFirst({
+      where: {
+        serviceRequestId: request.id,
+        status: InvoiceStatus.SENT,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const txns: any[] = [
+      this.prisma.serviceRequest.update({
+        where: { id: request.id },
+        data: {
+          status: ServiceRequestStatus.PAID,
+          events: {
+            create: {
+              status: ServiceRequestStatus.PAID,
+              note: 'Auto-reconciled from Paystack',
+            },
+          },
+        },
+      }),
+      this.prisma.transaction.create({
+        data: {
+          amount,
+          description: `On-Demand request #${request.requestNumber} (reconciled)`,
+          status: 'Paid',
+          type: 'one_time',
+          paystackRef: reference,
+          companyId: request.companyId ?? '',
+        },
+      }),
+    ];
+
+    if (existingInvoice) {
+      txns.push(
+        this.prisma.invoice.update({
+          where: { id: existingInvoice.id },
+          data: {
+            status: InvoiceStatus.PAID,
+            paystackRef: reference,
+            paidAt: new Date(),
+          },
+        }),
+      );
+    }
+
+    await this.prisma.$transaction(txns);
   }
 }
