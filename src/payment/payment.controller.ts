@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
+import { InitializePaymentDto } from './dto/initialize-payment.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 
@@ -9,9 +10,21 @@ import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorato
 export class PaymentController {
   constructor(private paymentService: PaymentService) {}
 
+  @Post('initialize')
+  @SkipSubscriptionCheck()
+  initializePayment(
+    @Req() req: { user: { id: string } },
+    @Body() dto: InitializePaymentDto,
+  ) {
+    return this.paymentService.initializePayment(req.user.id, dto);
+  }
+
   @Post('verify')
   @SkipSubscriptionCheck()
-  verifyPayment(@Req() req: any, @Body() dto: VerifyPaymentDto) {
+  verifyPayment(
+    @Req() req: { user: { id: string } },
+    @Body() dto: VerifyPaymentDto,
+  ) {
     return this.paymentService.verifyPayment(req.user.id, dto);
   }
 
@@ -26,7 +39,7 @@ export class PaymentController {
    */
   @Get('checkout-context')
   @SkipSubscriptionCheck()
-  getCheckoutContext(@Req() req: any) {
+  getCheckoutContext(@Req() req: { user: { id: string } }) {
     return this.paymentService.getCheckoutContext(req.user.id);
   }
 }

@@ -5,6 +5,9 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  ArrayNotEmpty,
+  ArrayUnique,
+  Min,
 } from 'class-validator';
 
 export class VerifyPaymentDto {
@@ -12,10 +15,13 @@ export class VerifyPaymentDto {
   reference: string;
 
   @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
   @IsString({ each: true })
   selectedPlans: string[];
 
   @IsNumber()
+  @Min(0.01)
   amount: number;
 
   @IsOptional()
@@ -24,10 +30,11 @@ export class VerifyPaymentDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   discountAmount?: number;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['monthly', 'quarterly', 'annually'])
   billingCycle?: string; // 'monthly' | 'quarterly' | 'annually'
 
   /**

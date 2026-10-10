@@ -62,3 +62,6 @@ nginx/logs/
 nginx/certs/
 nginx/certbot/
 backups/
+
+# Local agent handoff notes
+/nextSteps.md
