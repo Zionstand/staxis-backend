@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -19,22 +20,28 @@ export class UserController {
   constructor(private userService: UserService) {}
 
   @Get('me')
-  getMe(@Req() req: any) {
+  getMe(@Req() req: AuthenticatedRequest) {
     return this.userService.getMe(req.user.id);
   }
 
   @Patch('me')
-  updateMe(@Req() req: any, @Body() dto: UpdateMeDto) {
+  updateMe(@Req() req: AuthenticatedRequest, @Body() dto: UpdateMeDto) {
     return this.userService.updateMe(req.user.id, dto);
   }
 
   @Patch('company')
-  updateMyCompany(@Req() req: any, @Body() dto: UpdateCompanyDto) {
+  updateMyCompany(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: UpdateCompanyDto,
+  ) {
     return this.userService.updateMyCompany(req.user.id, dto);
   }
 
   @Patch('password')
-  changePassword(@Req() req: any, @Body() dto: ChangePasswordDto) {
+  changePassword(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: ChangePasswordDto,
+  ) {
     return this.userService.changePassword(
       req.user.id,
       dto.currentPassword,
@@ -44,18 +51,18 @@ export class UserController {
   }
 
   @Get('subscription')
-  getSubscription(@Req() req: any) {
+  getSubscription(@Req() req: AuthenticatedRequest) {
     return this.userService.getSubscriptionStatus(req.user.id);
   }
 
   @Get('dashboard')
-  getDashboard(@Req() req: any) {
+  getDashboard(@Req() req: AuthenticatedRequest) {
     return this.userService.getDashboardData(req.user.id);
   }
 
   @Get('transactions')
   getTransactions(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -67,7 +74,7 @@ export class UserController {
   }
 
   @Get('my-managers')
-  getMyManagers(@Req() req: any) {
+  getMyManagers(@Req() req: AuthenticatedRequest) {
     return this.userService.getMyManagers(req.user.id);
   }
 }

@@ -22,6 +22,16 @@ function buildService(users: any[], logRows: any[] = []) {
     user: { findMany: jest.fn().mockResolvedValue(users) },
     dripEmailLog: {
       findMany: jest.fn().mockResolvedValue(logRows),
+      findFirst: jest.fn(({ where }: any) =>
+        Promise.resolve(
+          [...logRows, ...created].find(
+            (row) =>
+              row.campaign === where.campaign &&
+              row.userId === where.userId &&
+              row.step === where.step,
+          ) ?? null,
+        ),
+      ),
       create: jest.fn(({ data }: any) => {
         const clash = created.some(
           (r) =>
@@ -35,6 +45,13 @@ function buildService(users: any[], logRows: any[] = []) {
       }),
       deleteMany: jest.fn((args: any) => {
         deleted.push(args.where);
+        const index = created.findIndex(
+          (row) =>
+            row.campaign === args.where.campaign &&
+            row.userId === args.where.userId &&
+            row.step === args.where.step,
+        );
+        if (index >= 0) created.splice(index, 1);
         return Promise.resolve({ count: 1 });
       }),
     },

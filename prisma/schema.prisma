@@ -18,6 +18,7 @@ model User {
   email        String   @unique
   password     String?
   refreshToken String?
+  sessionVersion Int @default(0)
   provider     String   @default("local")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -29,6 +30,10 @@ model User {
   emailVerified    Boolean   @default(false)
   resetOTP         String?
   resetOTPExpiry   DateTime?
+  resetOTPAttempts Int @default(0)
+  resetOTPRequestCount Int @default(0)
+  resetOTPWindowStart DateTime?
+  resetOTPSentAt DateTime?
   verificationCode String?
 
   gender  String?
@@ -65,6 +70,15 @@ model User {
   companyManagerAssignments  CompanyManager[] @relation("CompanyManagerAssignments")
   serviceRequests            ServiceRequest[]
   serviceOrders              ServiceOrder[]
+}
+
+// Shared, short-lived authentication attempt counters.
+model AuthRateLimit {
+  key String @id
+  count Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 
 model Admin {
@@ -129,6 +143,7 @@ model Company {
   users        User[]
   tickets      Ticket[]
   transactions Transaction[]
+  billingAgreements BillingAgreement[]
   notifications Notification[]
   invoices     Invoice[]
   managers     CompanyManager[]
@@ -393,9 +408,125 @@ model Transaction {
   date        DateTime @default(now())
   paystackRef String?  @unique
   type        String   @default("subscription") // "subscription" | "one_time"
+  checkoutSnapshot Json? // Private, server-priced checkout details and closure audit
 
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
+  paymentAttempt PaymentAttempt?
+}
+
+// Every on-demand checkout remains traceable, including abandoned/retried attempts.
+model PaymentAttempt {
+  id String @id @default(uuid())
+  reference String @unique
+  kind String // order | request
+  resourceId String
+  ownerUserId String?
+  companyId String?
+  payerEmail String
+  payerName String?
+  payerPhone String?
+  description String
+  amountMinor BigInt
+  currency String @default("NGN")
+  authorizationUrl String?
+  status String @default("Pending")
+  requiresReview Boolean @default(false)
+  reviewReason String?
+  resolution Json?
+  snapshot Json
+  paidAt DateTime?
+  transactionId String? @unique
+  transaction Transaction? @relation(fields: [transactionId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kind, resourceId])
+  @@index([status, createdAt])
+  @@index([companyId])
+}
+
+// Private provider binding. Tokens/card data are never exposed through billing projections.
+model BillingAgreement {
+  id String @id @default(uuid())
+  companyId String
+  company Company @relation(fields: [companyId], references: [id])
+  ownerUserId String
+  checkoutReference String @unique
+  description String
+  amountMinor BigInt
+  currency String @default("NGN")
+  planCode String
+  subscriptionCode String? @unique
+  customerCode String?
+  authorizationSignature String?
+  checkoutSnapshot Json
+  status String @default("PENDING")
+  autoRenew Boolean @default(true)
+  cancelRequestedAt DateTime?
+  cancelledAt DateTime?
+  nextPaymentAt DateTime?
+  paidThrough DateTime?
+  lastPaidAt DateTime?
+  nextRetryAt DateTime?
+  lastErrorCode String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId, createdAt])
+  @@index([status, nextRetryAt])
+}
+
+// Accept before acknowledging the webhook, then reconcile under an expiring lease.
+model PaystackWebhookInbox {
+  id String @id @default(uuid())
+  eventKey String @unique
+  eventType String
+  reference String?
+  routing Json
+  state String @default("PENDING")
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseToken String?
+  leaseUntil DateTime?
+  errorCode String?
+  processedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([state, nextAttemptAt])
+  @@index([reference])
+}
+
+model PaymentReviewAction {
+  id String @id @default(uuid())
+  reference String
+  actorId String
+  action String
+  note String?
+  result String
+  createdAt DateTime @default(now())
+
+  @@index([reference, createdAt])
+}
+
+// Financial rows commit first; receipt delivery retries cannot activate entitlement.
+model PaymentReceiptDelivery {
+  id String @id @default(uuid())
+  reference String @unique
+  kind String // subscription | order | request
+  payload Json
+  state String @default("PENDING")
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseToken String?
+  leaseUntil DateTime?
+  errorCode String?
+  completedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([state, nextAttemptAt])
 }
 
 // ─── STAXIS On-Demand & Add-On Services ──────────────────────────────────────

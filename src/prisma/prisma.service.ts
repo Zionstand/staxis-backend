@@ -1,5 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from 'generated/prisma/client';
+import { Pool } from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 function buildAdapter() {
   const url = new URL(process.env.DATABASE_URL ?? '');
@@ -10,10 +12,6 @@ function buildAdapter() {
     url.searchParams.set('sslmode', 'verify-full');
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Pool } = require('pg');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { PrismaPg } = require('@prisma/adapter-pg');
   const pool = new Pool({ connectionString: url.toString() });
   return new PrismaPg(pool);
 }

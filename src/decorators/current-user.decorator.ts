@@ -1,10 +1,15 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { TokenPayload } from 'src/auth/token.service';
+import type {
+  AuthenticatedUser,
+  AuthenticatedRequest,
+} from 'src/auth/authenticated-request';
 
 export const CurrentUser = createParamDecorator(
-  (data: keyof TokenPayload | undefined, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    const user = request.user as TokenPayload;
+  (data: keyof AuthenticatedUser | undefined, ctx: ExecutionContext) => {
+    const request = ctx
+      .switchToHttp()
+      .getRequest<Partial<AuthenticatedRequest>>();
+    const user = request.user;
 
     if (data) {
       return user?.[data];

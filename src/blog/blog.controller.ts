@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Controller,
   Get,
@@ -51,7 +52,7 @@ export class BlogController {
   getAdminPosts(
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('status') status?: any,
+    @Query('status') status?: string,
     @Query('search') search?: string,
   ) {
     return this.blogService.getAdminPosts({ page, limit, status, search });
@@ -66,7 +67,7 @@ export class BlogController {
   @Post('a/blog')
   @UseGuards(JwtAuthGuard, AdminGuard)
   @HttpCode(HttpStatus.CREATED)
-  createPost(@Body() dto: CreatePostDto, @Request() req) {
+  createPost(@Body() dto: CreatePostDto, @Request() req: AuthenticatedRequest) {
     return this.blogService.createPost(req.user.id, dto);
   }
 

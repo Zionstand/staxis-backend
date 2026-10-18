@@ -6,13 +6,15 @@ export const PaymentConfirmationEmail = ({
   billingCycle,
   nextBilling,
   reference,
+  requiresReview = false,
 }: {
   firstName: string;
   companyName: string;
   planNames: string[];
   amount: number;
   billingCycle: string;
-  nextBilling: Date;
+  nextBilling: Date | null;
+  requiresReview?: boolean;
   reference: string;
 }) => {
   const cycleLabel =
@@ -22,11 +24,12 @@ export const PaymentConfirmationEmail = ({
         ? 'Quarterly'
         : 'Monthly';
 
-  const nextBillingStr = nextBilling.toLocaleDateString('en-NG', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+  const nextBillingStr =
+    nextBilling?.toLocaleDateString('en-NG', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }) ?? 'Newer subscription unchanged';
 
   const formattedAmount = `₦${amount.toLocaleString('en-NG')}`;
 
@@ -38,7 +41,7 @@ export const PaymentConfirmationEmail = ({
         &#10003; &nbsp;${name}
       </td>
       <td style="padding:10px 16px;font-size:14px;color:#475569;border-bottom:1px solid #f1f5f9;text-align:right;">
-        Active
+        ${requiresReview ? 'Under review' : 'Active'}
       </td>
     </tr>`,
     )
@@ -70,7 +73,7 @@ export const PaymentConfirmationEmail = ({
             <!-- Success Banner -->
             <tr>
               <td style="background-color:#f0fdf4;padding:20px 40px;text-align:center;border-bottom:1px solid #dcfce7;">
-                <p style="margin:0;font-size:15px;font-weight:700;color:#16a34a;">&#10003; &nbsp;Payment Confirmed & Your subscription is now active!</p>
+                <p style="margin:0;font-size:15px;font-weight:700;color:#16a34a;">&#10003; &nbsp;${requiresReview ? 'Payment received. Your newer subscription is unchanged.' : 'Payment Confirmed & Your subscription is now active!'}</p>
               </td>
             </tr>
 
@@ -79,7 +82,7 @@ export const PaymentConfirmationEmail = ({
               <td style="padding:36px 40px;">
                 <h2 style="margin:0 0 8px 0;font-size:20px;font-weight:700;color:#0f172a;">Thank you, ${firstName}!</h2>
                 <p style="margin:0 0 28px 0;font-size:14px;color:#64748b;">
-                  Your payment has been received and verified. Here's a summary of your subscription for <strong>${companyName}</strong>.
+                  ${requiresReview ? 'Your payment for an older checkout has been verified and saved for administrator review. These plans have not replaced your newer subscription.' : `Your payment has been received and verified. Here's a summary of your subscription for <strong>${companyName}</strong>.`}
                 </p>
 
                 <!-- Order Summary Box -->
@@ -112,7 +115,7 @@ export const PaymentConfirmationEmail = ({
                     <td style="padding:12px 16px;font-size:12px;font-family:'Courier New',monospace;color:#475569;text-align:right;border-bottom:1px solid #f1f5f9;">${reference}</td>
                   </tr>
                   <tr>
-                    <td style="padding:12px 16px;font-size:13px;color:#64748b;">Next Billing Date</td>
+                    <td style="padding:12px 16px;font-size:13px;color:#64748b;">${requiresReview ? 'Subscription Status' : 'Next Billing Date'}</td>
                     <td style="padding:12px 16px;font-size:13px;font-weight:600;color:#0f172a;text-align:right;">${nextBillingStr}</td>
                   </tr>
                 </table>

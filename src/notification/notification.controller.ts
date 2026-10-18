@@ -1,3 +1,4 @@
+import type { AuthenticatedUser } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -33,7 +34,7 @@ export class NotificationController {
   @Post('push-token')
   @SkipSubscriptionCheck()
   registerPushToken(
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
     @Body() dto: RegisterPushTokenDto,
   ) {
     return this.push.registerToken(user.id, dto.token, dto.platform);
@@ -50,12 +51,15 @@ export class NotificationController {
   // registered" from "sent but not delivered" (a credentials issue).
   @Post('push-test')
   @SkipSubscriptionCheck()
-  sendTestPush(@CurrentUser() user: any) {
+  sendTestPush(@CurrentUser() user: AuthenticatedUser) {
     return this.push.sendTest(user.id);
   }
 
   @Get()
-  findAll(@CurrentUser() user: any, @Query() dto: QueryNotificationsDto) {
+  findAll(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() dto: QueryNotificationsDto,
+  ) {
     return this.notificationService.findForUser(
       user.id,
       user.companyId ?? null,
@@ -64,7 +68,7 @@ export class NotificationController {
   }
 
   @Get('unread-count')
-  unreadCount(@CurrentUser() user: any) {
+  unreadCount(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationService.getUnreadCount(
       user.id,
       user.companyId ?? null,
@@ -72,12 +76,12 @@ export class NotificationController {
   }
 
   @Patch(':id/read')
-  markAsRead(@Param('id') id: string, @CurrentUser() user: any) {
+  markAsRead(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.notificationService.markAsRead(id, user.id);
   }
 
   @Patch('read-all')
-  markAllAsRead(@CurrentUser() user: any) {
+  markAllAsRead(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationService.markAllAsRead(
       user.id,
       user.companyId ?? null,
@@ -85,7 +89,7 @@ export class NotificationController {
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string, @CurrentUser() user: any) {
+  remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.notificationService.remove(id, user.id);
   }
 }

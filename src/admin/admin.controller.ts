@@ -18,6 +18,7 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
 import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { CreateAdminDto } from './dto/create-admin.dto';
+import { AdminGuard } from 'src/guards/admin.guard';
 
 @UseGuards(JwtAuthGuard)
 @Controller('admin')
@@ -25,16 +26,19 @@ export class AdminController {
   constructor(private adminService: AdminService) {}
 
   @Get('subscribers')
+  @UseGuards(AdminGuard)
   getSubscribers(@Query('search') search?: string) {
     return this.adminService.getSubscribers(search);
   }
 
   @Get('subscribers/:companyId')
+  @UseGuards(AdminGuard)
   getSubscriberDetail(@Param('companyId') companyId: string) {
     return this.adminService.getSubscriberDetail(companyId);
   }
 
   @Get('stats')
+  @UseGuards(AdminGuard)
   getStats() {
     return this.adminService.getStats();
   }
@@ -60,6 +64,7 @@ export class AdminController {
   // ─── Admin Team ─────────────────────────────────────────────────────────────
 
   @Get('team')
+  @UseGuards(AdminGuard)
   getAdminTeam() {
     return this.adminService.getAdminTeam();
   }
@@ -72,7 +77,7 @@ export class AdminController {
   updateAdminRole(
     @Param('adminId') adminId: string,
     @Body('position') position: AdminPosition,
-    @Req() req: any,
+    @Req() req: { user: { id: string } },
   ) {
     return this.adminService.updateAdminRole(adminId, position, req.user.id);
   }
@@ -80,13 +85,17 @@ export class AdminController {
   @Delete('team/:adminId')
   @UseGuards(PositionGuard)
   @RequirePosition('SUPER_ADMIN')
-  deleteAdmin(@Param('adminId') adminId: string, @Req() req: any) {
+  deleteAdmin(
+    @Param('adminId') adminId: string,
+    @Req() req: { user: { id: string } },
+  ) {
     return this.adminService.deleteAdmin(adminId, req.user.id);
   }
 
   // ─── IT Manager Assignment (Super Admin only) ────────────────────────────────
 
   @Get('subscribers/:companyId/managers')
+  @UseGuards(AdminGuard)
   getCompanyManagers(@Param('companyId') companyId: string) {
     return this.adminService.getCompanyManagers(companyId);
   }
@@ -98,7 +107,7 @@ export class AdminController {
   assignManager(
     @Param('companyId') companyId: string,
     @Body('adminId') adminId: string,
-    @Req() req: any,
+    @Req() req: { user: { id: string } },
   ) {
     return this.adminService.assignManager(companyId, adminId, req.user.id);
   }
@@ -109,7 +118,7 @@ export class AdminController {
   removeManager(
     @Param('companyId') companyId: string,
     @Param('adminId') adminId: string,
-    @Req() req: any,
+    @Req() req: { user: { id: string } },
   ) {
     return this.adminService.removeManager(companyId, adminId, req.user.id);
   }

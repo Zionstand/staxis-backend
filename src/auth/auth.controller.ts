@@ -17,18 +17,23 @@ import { RegisterUserDto } from './dto/register-user.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyCodeDto } from './dto/verify-code.dto';
 import { SetNewPasswordDto } from './dto/set-new-password.dto';
+import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 
 @Controller('auth')
+@UseGuards(AuthRateLimitGuard)
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  // Cloudflare Turnstile renders a web widget and can't run in the native
-  // app, so the mobile client instead identifies itself with a shared secret
-  // header — same trust level as a public API key, backed by app-store distribution.
-  private isMobileClient(req: ExpressRequest): boolean {
-    const secret = process.env.MOBILE_APP_SECRET;
-    return !!secret && req.headers['x-app-secret'] === secret;
+  private refreshCredential(req: ExpressRequest): string | undefined {
+    const cookies = req.cookies as Record<string, unknown> | undefined;
+    const body = req.body as Record<string, unknown> | undefined;
+    const token = cookies?.refreshToken || body?.refreshToken;
+    return typeof token === 'string' ? token : undefined;
   }
+
+  // Server-side limits protect every client before credential checks. A web
+  // client's optional Turnstile proof is still verified when supplied; no
+  // bundled client credential grants an abuse-control exemption.
 
   // Every auth cookie write goes through here. Issuing a token without also
   // purging the stale scopes leaves a same-named duplicate in the browser that
@@ -76,8 +81,16 @@ export class AuthController {
   @UseGuards(LocalAuthGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(@Request() req, @Res() res: Response) {
-    if (!this.isMobileClient(req)) {
+  async login(
+    @Request()
+    req: ExpressRequest<
+      Record<string, string>,
+      unknown,
+      { turnstileToken?: string }
+    > & { user: Parameters<AuthService['login']>[0] },
+    @Res() res: Response,
+  ) {
+    if (req.body?.turnstileToken) {
       await this.authService.verifyTurnstile(req.body?.turnstileToken);
     }
 
@@ -101,10 +114,9 @@ export class AuthController {
   @HttpCode(HttpStatus.CREATED)
   async registerUser(
     @Body() registerUser: RegisterUserDto,
-    @Req() req: ExpressRequest,
     @Res() res: Response,
   ) {
-    if (!this.isMobileClient(req)) {
+    if (registerUser.turnstileToken) {
       await this.authService.verifyTurnstile(registerUser.turnstileToken);
     }
 
@@ -126,7 +138,7 @@ export class AuthController {
   async logout(@Req() req: ExpressRequest, @Res() res: Response) {
     // Web clients store the refresh token in a cookie; mobile clients send it
     // in the body since they have no cookie jar.
-    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    const refreshToken = this.refreshCredential(req);
     if (refreshToken) {
       await this.authService.logout(refreshToken);
     }
@@ -138,11 +150,8 @@ export class AuthController {
 
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
-  async forgotPassword(
-    @Body() forgotPasswordDto: ForgotPasswordDto,
-    @Req() req: ExpressRequest,
-  ) {
-    if (!this.isMobileClient(req)) {
+  async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
+    if (forgotPasswordDto.turnstileToken) {
       await this.authService.verifyTurnstile(forgotPasswordDto.turnstileToken);
     }
     return this.authService.sendPasswordResetOTP(forgotPasswordDto.email);
@@ -160,7 +169,7 @@ export class AuthController {
     // Web clients send the refresh token via its dedicated cookie (never the
     // access token cookie — they serve completely different purposes).
     // Mobile/native clients have no cookie jar, so they send it in the body.
-    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    const refreshToken = this.refreshCredential(req);
 
     if (!refreshToken) {
       return res

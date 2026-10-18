@@ -16,7 +16,7 @@ Package manager is **pnpm**. The API listens on `PORT` (default `10000`), bound 
 ## Commands
 
 ```bash
-pnpm install              # runs `prisma generate` via postinstall
+pnpm install --frozen-lockfile # reproducible install; runs `prisma generate` via postinstall
 pnpm run start:dev        # watch mode
 pnpm run start:prod       # node dist/src/main
 pnpm run build            # nest build
@@ -64,7 +64,7 @@ TypeScript path aliases (`tsconfig.json`): `src/*`, `emails/*`, `generated/*`. I
 
 ### Schema is pushed, not migrated
 
-`entrypoint.sh` runs `prisma db push --accept-data-loss` on **every container start**. There is no `prisma/migrations` directory, so `make migrate` (which calls `prisma migrate deploy`) has nothing to apply. Treat schema changes as destructive-by-default in this setup: a rename or type change can drop production columns on the next deploy. Back up first (`make backup-db`).
+`entrypoint.sh` runs `prisma db push` on **every container start**, without `--accept-data-loss`. The default push rejects changes that require data loss; startup then stops instead of discarding data. Review the schema change against the deployed database and take a backup (`make backup-db`) before rollout. There is no `prisma/migrations` directory, so `make migrate` (which calls `prisma migrate deploy`) has nothing to apply. The Docker build installs the pinned `pnpm@10.34.7` and uses `pnpm install --frozen-lockfile`.
 
 ### Global subscription gating
 
@@ -81,7 +81,7 @@ Otherwise it throws **402 Payment Required** with `subscriptionStatus` in the bo
 
 ### Auth
 
-Cookie-first with a Bearer fallback. `JwtStrategy` extracts `accessToken` from an HTTP-only cookie, then falls back to `Authorization: Bearer` for the Expo/native app which can't rely on cookies. `auth.controller.ts` sets `accessToken` and `refreshToken` cookies; refresh tokens are bcrypt-hashed into `User.refreshToken` and rotated on use.
+Cookie-first with a Bearer fallback. `JwtStrategy` extracts `accessToken` from an HTTP-only cookie, then falls back to `Authorization: Bearer` for the Expo/native app which can't rely on cookies. `auth.controller.ts` sets `accessToken` and `refreshToken` cookies; live refresh tokens are stored as SHA-256 digests in `User.refreshToken` and rotated atomically on use. Legacy plaintext rows upgrade on refresh. Each login replaces the account's single refresh session by advancing `sessionVersion`; password change/reset and logout also revoke that version, checked by `JwtStrategy` on every access request. Shared database account/IP limits protect auth routes; the bundled mobile-secret bypass is retired. See [SECURITY_ROLLOUT.md](./SECURITY_ROLLOUT.md) for schema, proxy and release requirements.
 
 **Auth cookies have exactly one scope, and it is `COOKIE_DOMAIN`.** A cookie's `Domain` is part of its identity, so `accessToken` on `.zionstand.com` and `accessToken` host-only on `api-staxis.zionstand.com` are two different cookies — the browser sends both, `cookie-parser` keeps only the first and drops the rest, and `clearCookie` can only delete the scope it names. Writers that disagree therefore produce a stale duplicate that permanently shadows freshly issued tokens and that the app is incapable of deleting: the user signs in, gets bounced back to `/auth`, and the only escape is clearing site data. The frontend's Google callback route (`app/api/auth/callback/google/route.ts`) reads the same `COOKIE_DOMAIN` — **both sides must agree**.
 
@@ -111,7 +111,13 @@ Notifications target either a user (`userId`) or a whole company (`companyId`), 
 
 ### Payments (Paystack)
 
-The client obtains a reference, then the server verifies it against `https://api.paystack.co/transaction/verify/:ref` with `PAYSTACK_SECRET_KEY` before granting anything. Never trust a client-reported success. Idempotency comes from `@unique` constraints on `Transaction.paystackRef`, `Invoice.paystackRef`, and `ServiceOrder.paystackRef` — verification re-checks for an existing row and returns `alreadyProcessed` instead of double-crediting. Both `payment.service.ts` (subscriptions) and `ondemand.service.ts` (orders/requests) implement this independently.
+All new checkout references originate on the API. Subscriptions save a private `Transaction.checkoutSnapshot`; on-demand orders/requests save a `PaymentAttempt` with frozen purchase, payer and minor-unit totals. The shared client in `src/paystack/paystack-client.ts` initializes hosted checkout and verifies Paystack responses. Never trust a client-reported success, total or arbitrary reference. Unique `paystackRef` constraints and resource/company row locks protect financial settlement; ledger, invoice and durable receipt-delivery records commit together. A second real charge on an already fulfilled/changed purchase is retained for review without another fulfillment.
+
+`PaymentReconciliationModule` exposes the raw-body HMAC-authenticated `/payment/webhook`, durable leased inbox processing, recent-checkout recovery, and the ADMIN/SUPER_ADMIN global payment ledger. The existing scheduler runs bounded batches; no extra queue service is used. Customer `/payment/renewal` routes manage owned agreements and cancellation intent, preserving paid access. Automatic renewal is restricted to eligible single-plan monthly purchases; initial/recurring binding requires an explicit authenticated invoice-reference/subscription association corroborated with provider verification. Unsupported event shapes stay in review. Receipt delivery has its own retry queue and must never grant entitlement.
+
+Already-paid previous renewals remain enabled until explicit customer cancellation in Billing. A successful purchase closes only older matching unused checkout retries as `Replaced`; matching includes frozen purchase identity and pricing, not amount alone. Keep all references reconcilable for late actual charges. Closed unused retries do not need routine admin review, and delayed provider initialization must not return a checkout URL after closure wins. Follow `PAYMENT_ROLLOUT.md` for staging gates.
+
+Production auto-deploys from `master`; changes pushed or merged there can reach the live service. Review the schema and rollout notes before that trigger. Read [PAYMENT_ROLLOUT.md](./PAYMENT_ROLLOUT.md) before deploying: apply the reviewed additive schema first, coordinate web/mobile callers, configure the webhook and complete PostgreSQL/Paystack test-mode gates. Startup schema sync does not accept data loss, but it is not a substitute for the documented backup, schema review, and release sequencing.
 
 ### Domain notes
 

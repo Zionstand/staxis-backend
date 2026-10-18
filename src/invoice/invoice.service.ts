@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const PDFDocument = require('pdfkit');
+import PDFDocument from 'pdfkit';
 
 // ─── Brand constants ──────────────────────────────────────────────────────────
 const BRAND = {
@@ -31,7 +30,8 @@ export interface InvoiceData {
   billingCycle: string;
   paystackRef: string;
   paidAt: Date;
-  nextBilling: Date;
+  nextBilling: Date | null;
+  requiresReview?: boolean;
 }
 
 @Injectable()
@@ -49,7 +49,7 @@ export class InvoiceService {
     total: number;
     billingCycle: string;
     paystackRef: string;
-    nextBilling: Date;
+    nextBilling: Date | null;
   }) {
     return this.prisma.invoice.create({
       data: {
@@ -113,7 +113,11 @@ export class InvoiceService {
         .font('Helvetica-Bold')
         .fontSize(20)
         .fillColor(BRAND.dark)
-        .text('INVOICE', 50, invoiceTop);
+        .text(
+          data.requiresReview ? 'PAYMENT RECEIPT' : 'INVOICE',
+          50,
+          invoiceTop,
+        );
 
       doc
         .font('Helvetica')
@@ -177,7 +181,9 @@ export class InvoiceService {
         ['Billing Cycle:', cycleLabel],
         [
           'Service Period:',
-          `${data.paidAt.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })}`,
+          data.requiresReview
+            ? 'Not activated: under review'
+            : `${data.paidAt.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling?.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' }) ?? 'Not assigned'}`,
         ],
         ['Reference:', data.paystackRef],
       ];
@@ -274,6 +280,14 @@ export class InvoiceService {
       doc.font('Helvetica').fontSize(9).fillColor(BRAND.dark);
       doc.text(`Method: Paystack (Card / Bank Transfer)`, 50, rowY);
       doc.text(`Transaction Reference: ${data.paystackRef}`, 50, rowY + 14);
+      if (data.requiresReview) {
+        doc.text(
+          'Payment received for an older checkout. Administrator review is required. Your newer subscription is unchanged.',
+          50,
+          rowY + 46,
+          { width: W },
+        );
+      }
       doc.text(
         `Payment Date: ${data.paidAt.toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' })}`,
         50,

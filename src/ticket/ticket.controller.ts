@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -14,6 +15,7 @@ import {
 import { TicketService } from './ticket.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { SubscriptionGuard } from 'src/guards/subscription.guard';
+import { AdminGuard } from 'src/guards/admin.guard';
 import {
   CreateTicketDto,
   ReplyTicketDto,
@@ -34,13 +36,13 @@ export class TicketController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  createTicket(@Req() req: any, @Body() dto: CreateTicketDto) {
+  createTicket(@Req() req: AuthenticatedRequest, @Body() dto: CreateTicketDto) {
     return this.ticketService.createTicket(req.user.id, dto);
   }
 
   @Get('my')
   getMyTickets(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('status') status?: TicketStatus,
     @Query('search') search?: string,
   ) {
@@ -48,14 +50,14 @@ export class TicketController {
   }
 
   @Get('my/:id')
-  getMyTicketDetail(@Req() req: any, @Param('id') id: string) {
+  getMyTicketDetail(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.ticketService.getUserTicketDetail(req.user.id, id);
   }
 
   @Post('my/:id/reply')
   @HttpCode(HttpStatus.CREATED)
   replyToTicket(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: ReplyTicketDto,
   ) {
@@ -63,18 +65,20 @@ export class TicketController {
   }
 
   @Get('my/open-count')
-  getOpenCount(@Req() req: any) {
+  getOpenCount(@Req() req: AuthenticatedRequest) {
     return this.ticketService.getUserOpenTicketsCount(req.user.id);
   }
 
   // ─── Admin ────────────────────────────────────────────────────────────────
 
   @Get('admin/stats')
+  @UseGuards(AdminGuard)
   getAdminStats() {
     return this.ticketService.getAdminStats();
   }
 
   @Get('admin')
+  @UseGuards(AdminGuard)
   getAdminTickets(
     @Query('status') status?: TicketStatus,
     @Query('priority') priority?: string,
@@ -84,14 +88,16 @@ export class TicketController {
   }
 
   @Get('admin/:id')
+  @UseGuards(AdminGuard)
   getAdminTicketDetail(@Param('id') id: string) {
     return this.ticketService.getAdminTicketDetail(id);
   }
 
   @Post('admin/:id/reply')
+  @UseGuards(AdminGuard)
   @HttpCode(HttpStatus.CREATED)
   adminReply(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: ReplyTicketDto,
   ) {
@@ -99,6 +105,7 @@ export class TicketController {
   }
 
   @Patch('admin/:id/status')
+  @UseGuards(AdminGuard)
   updateStatus(@Param('id') id: string, @Body() dto: UpdateTicketStatusDto) {
     return this.ticketService.updateTicketStatus(id, dto);
   }

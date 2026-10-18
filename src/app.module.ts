@@ -25,6 +25,7 @@ import { OndemandModule } from './ondemand/ondemand.module';
 import { ContactModule } from './contact/contact.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { SubscriptionGuard } from './guards/subscription.guard';
+import { PaymentReconciliationModule } from './reconciliation/payment-reconciliation.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { SubscriptionGuard } from './guards/subscription.guard';
     NotificationModule,
     OndemandModule,
     ContactModule,
+    PaymentReconciliationModule,
     EventEmitterModule.forRoot(),
   ],
   controllers: [AppController],

@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Injectable,
   CanActivate,
@@ -8,7 +9,9 @@ import {
 @Injectable()
 export class AdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest();
+    const request = context
+      .switchToHttp()
+      .getRequest<Partial<AuthenticatedRequest>>();
     const user = request.user;
 
     if (!user || user.role !== 'ADMIN') {

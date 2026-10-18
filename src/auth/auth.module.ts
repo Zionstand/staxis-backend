@@ -6,17 +6,21 @@ import { TokenService } from './token.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { LocalStrategy } from './strategies/local.strategies';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { AuthRateLimitService } from './auth-rate-limit.service';
+import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 
 @Module({
   imports: [JwtModule.register({})],
   controllers: [AuthController],
   providers: [
+    AuthRateLimitService,
+    AuthRateLimitGuard,
     AuthService,
     TokenService,
     JwtAuthGuard,
     LocalStrategy,
     JwtStrategy,
   ],
-  exports: [TokenService, JwtAuthGuard],
+  exports: [TokenService, JwtAuthGuard, AuthRateLimitService],
 })
 export class AuthModule {}

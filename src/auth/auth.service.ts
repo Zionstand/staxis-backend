@@ -2,10 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+import type { User } from 'generated/prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { plainToClass } from 'class-transformer';
 import slugify from 'slugify';
@@ -37,6 +38,7 @@ export interface JwtPayload {
   sub: string;
   email: string;
   isTwoFactorAuthenticated?: boolean;
+  sessionVersion?: number;
 }
 
 // 30-day sessions: users stay logged in for 30 days of inactivity.
@@ -126,17 +128,20 @@ export class AuthService {
 
   // Refresh tokens are long-lived (30 days) and rotated on every use.
   generateRefreshToken(payload: JwtPayload): string {
-    return this.jwtService.sign(payload, {
-      secret: process.env.JWT_REFRESH_SECRET,
-      expiresIn: SESSION_DURATION,
-    });
+    return this.jwtService.sign(
+      { ...payload, jti: randomUUID() },
+      {
+        secret: process.env.JWT_REFRESH_SECRET,
+        expiresIn: SESSION_DURATION,
+      },
+    );
   }
 
-  async hashRefreshToken(refreshToken: string): Promise<string> {
-    return bcrypt.hash(refreshToken, 10);
+  private hashRefreshToken(refreshToken: string): string {
+    return `sha256:${createHash('sha256').update(refreshToken).digest('hex')}`;
   }
 
-  async validateUser(email: string, password: string): Promise<any> {
+  async validateUser(email: string, password: string) {
     const user = await this.prisma.user.findUnique({
       where: { email, ...notDeleted() },
     });
@@ -148,6 +153,7 @@ export class AuthService {
       );
 
     if (await bcrypt.compare(password, user.password)) {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Exclude credentials from the returned user.
       const { password, refreshToken, ...result } = user;
       return result;
     }
@@ -155,22 +161,37 @@ export class AuthService {
     return null;
   }
 
-  async login(user: any) {
+  async login(
+    user: Pick<User, 'id' | 'email' | 'role' | 'sessionVersion'> &
+      Partial<User>,
+  ) {
+    const previousVersion = user.sessionVersion ?? 0;
     const payload: JwtPayload = {
       email: user.email,
       sub: user.id,
       isTwoFactorAuthenticated: false,
+      sessionVersion: previousVersion + 1,
     };
 
     const accessToken = this.generateAccessToken(payload);
     const refreshToken = this.generateRefreshToken(payload);
 
-    // Store plain-text refresh token — refreshTokens() does a direct string
-    // comparison (consistent with existing records in the DB).
-    const updatedUser = await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refreshToken },
+    // Each login owns a new session version, so delayed logout from the
+    // previous login cannot revoke its replacement. The comparison also
+    // rejects credentials validated before a password reset or logout.
+    const saved = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        sessionVersion: previousVersion,
+        ...notDeleted(),
+      },
+      data: {
+        refreshToken: this.hashRefreshToken(refreshToken),
+        sessionVersion: { increment: 1 },
+      },
     });
+    if (saved.count !== 1)
+      throw new UnauthorizedException('Please sign in again');
 
     const adminRecord =
       user.role === 'ADMIN'
@@ -185,7 +206,7 @@ export class AuthService {
       refresh_token: refreshToken,
       user: plainToClass(
         UserResponseDto,
-        { ...updatedUser, adminPosition: adminRecord?.position ?? null },
+        { ...user, adminPosition: adminRecord?.position ?? null },
         { excludeExtraneousValues: true },
       ),
     };
@@ -253,6 +274,7 @@ export class AuthService {
       }),
     });
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Exclude credentials from the returned user.
     const { password, refreshToken, ...result } = user;
     return this.login(result);
   }
@@ -312,6 +334,7 @@ export class AuthService {
     //   }),
     // });
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Exclude credentials from the returned user.
     const { password, refreshToken, ...result } = user;
     return this.login(result);
   }
@@ -330,31 +353,62 @@ export class AuthService {
         createdAt: true,
         updatedAt: true,
         role: true,
+        sessionVersion: true,
         onboardingCompleted: true,
+        companyId: true,
         admin: { select: { position: true } },
       },
     });
 
-    if (!user) throw new ConflictException('Oops! User not found');
+    if (!user) throw new UnauthorizedException('Oops! User not found');
 
     const { admin, ...rest } = user;
     return { ...rest, adminPosition: admin?.position ?? null };
   }
 
-  async verifyCode(otp: string, email: string) {
+  // Reserve a comparison before bcrypt work. Conditional increment shares the
+  // budget of five failed guesses plus in-flight comparisons across both
+  // endpoints, concurrent requests and servers.
+  private async verifyRecoveryCode(otp: string, email: string) {
     const user = await this.prisma.user.findUnique({
       where: { email, ...notDeleted() },
     });
-
-    if (!user) throw new NotFoundException('No account with that email');
-    if (!user.resetOTP)
+    const now = new Date();
+    if (!user?.resetOTP || !user.resetOTPExpiry || user.resetOTPExpiry <= now)
       throw new UnauthorizedException('Invalid or expired OTP');
-    if (user.resetOTPExpiry! < new Date())
-      throw new UnauthorizedException('OTP has expired');
+    const reserved = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        ...notDeleted(),
+        resetOTP: user.resetOTP,
+        resetOTPExpiry: { gt: now },
+        resetOTPWindowStart: user.resetOTPWindowStart,
+        resetOTPAttempts: { lt: 5 },
+        sessionVersion: user.sessionVersion,
+      },
+      data: { resetOTPAttempts: { increment: 1 } },
+    });
+    if (reserved.count !== 1 || !(await bcrypt.compare(otp, user.resetOTP)))
+      throw new UnauthorizedException('Invalid or expired OTP');
+    return user;
+  }
 
-    const isValid = await bcrypt.compare(otp, user.resetOTP);
-    if (!isValid) throw new UnauthorizedException('Invalid OTP');
-
+  async verifyCode(otp: string, email: string) {
+    const user = await this.verifyRecoveryCode(otp, email);
+    // Successful verification must leave room for the final reset. Release
+    // only this challenge's reservation; a resend or a new window must not
+    // have its attempts reduced by a stale verification completion.
+    await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        ...notDeleted(),
+        resetOTP: user.resetOTP,
+        resetOTPWindowStart: user.resetOTPWindowStart,
+        sessionVersion: user.sessionVersion,
+        resetOTPAttempts: { gt: 0 },
+      },
+      data: { resetOTPAttempts: { decrement: 1 } },
+    });
     return { message: 'OTP verification successful' };
   }
 
@@ -372,33 +426,34 @@ export class AuthService {
     if (newPassword !== confirmPassword)
       throw new BadRequestException('Passwords do not match');
 
-    const user = await this.prisma.user.findUnique({
-      where: { email, ...notDeleted() },
-    });
-
-    if (!user) throw new NotFoundException('No account with that email');
-    if (!user.resetOTP)
-      throw new UnauthorizedException('Invalid or expired OTP');
-    if (user.resetOTPExpiry! < new Date())
-      throw new UnauthorizedException('OTP has expired');
-
-    const isValid = await bcrypt.compare(otp, user.resetOTP);
-    if (!isValid) throw new UnauthorizedException('Invalid OTP');
-
+    const user = await this.verifyRecoveryCode(otp, email);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-    await this.prisma.user.update({
-      where: { email },
-      data: { password: hashedPassword, resetOTP: null, resetOTPExpiry: null },
+    // Consume precisely the verified challenge once; a resend or password
+    // change while bcrypt runs cannot authorize this stale write.
+    const changed = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        ...notDeleted(),
+        resetOTP: user.resetOTP,
+        resetOTPExpiry: { gt: new Date() },
+        sessionVersion: user.sessionVersion,
+      },
+      data: {
+        password: hashedPassword,
+        resetOTP: null,
+        resetOTPExpiry: null,
+        refreshToken: null,
+        sessionVersion: { increment: 1 },
+      },
     });
+    if (changed.count !== 1)
+      throw new UnauthorizedException('Invalid or expired OTP');
 
-    // Fetch the user id first since you only have email here
-    const updatedUser = await this.prisma.user.findUnique({ where: { email } });
     this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
       type: NotificationType.PASSWORD_RESET_COMPLETED,
       title: 'Password Reset Successful',
       message: 'Your password has been reset successfully.',
-      userId: updatedUser?.id,
+      userId: user.id,
       recipientType: RecipientType.USER,
     });
 
@@ -406,20 +461,49 @@ export class AuthService {
   }
 
   async sendPasswordResetOTP(email: string) {
+    const response = {
+      message:
+        'If an account exists, a password reset code will be sent to your email.',
+    };
     const user = await this.prisma.user.findUnique({
       where: { email, ...notDeleted() },
     });
-
-    if (!user) throw new NotFoundException('No account with that email');
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiry = new Date(Date.now() + 10 * 60 * 1000);
+    const otp = randomInt(100000, 1000000).toString();
+    // Do the same hash work for missing and throttled accounts.
     const hashedOTP = await bcrypt.hash(otp, 10);
+    if (!user) return response;
+    const now = new Date();
+    const newWindow =
+      !user.resetOTPWindowStart || +user.resetOTPWindowStart <= +now - 3600000;
+    if (
+      (!newWindow && user.resetOTPRequestCount >= 3) ||
+      (user.resetOTPSentAt && +user.resetOTPSentAt > +now - 60000)
+    )
+      return response;
 
-    await this.prisma.user.update({
-      where: { email },
-      data: { resetOTP: hashedOTP, resetOTPExpiry: expiry },
+    const reserved = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        ...notDeleted(),
+        sessionVersion: user.sessionVersion,
+        resetOTPWindowStart: user.resetOTPWindowStart,
+        resetOTPRequestCount: user.resetOTPRequestCount,
+        resetOTPSentAt: user.resetOTPSentAt,
+      },
+      data: {
+        resetOTP: hashedOTP,
+        resetOTPExpiry: new Date(+now + 10 * 60 * 1000),
+        resetOTPSentAt: now,
+        ...(newWindow
+          ? {
+              resetOTPWindowStart: now,
+              resetOTPRequestCount: 1,
+              resetOTPAttempts: 0,
+            }
+          : { resetOTPRequestCount: { increment: 1 } }),
+      },
     });
+    if (reserved.count !== 1) return response;
 
     this.eventEmitter.emit(NOTIFICATION_EVENTS.EMIT, {
       type: NotificationType.PASSWORD_RESET_REQUESTED,
@@ -436,7 +520,7 @@ export class AuthService {
       html: ForgotPasswordEmail({ firstName: user.firstName, otp }),
     });
 
-    return { message: 'Password reset OTP sent to your email' };
+    return response;
   }
 
   // ── Logout ───────────────────────────────────────────────────────────────
@@ -449,9 +533,9 @@ export class AuthService {
         ignoreExpiration: true,
       });
 
-      await this.prisma.user.update({
-        where: { id: payload.sub },
-        data: { refreshToken: null },
+      await this.prisma.user.updateMany({
+        where: { id: payload.sub, sessionVersion: payload.sessionVersion ?? 0 },
+        data: { refreshToken: null, sessionVersion: { increment: 1 } },
       });
     } catch {
       // Malformed / tampered token — ignore, cookies are cleared by controller
@@ -478,7 +562,7 @@ export class AuthService {
 
     // Step 2 — load the user by ID embedded in the token
     const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
+      where: { id: payload.sub, ...notDeleted() },
       select: {
         id: true,
         email: true,
@@ -487,16 +571,24 @@ export class AuthService {
         role: true,
         onboardingCompleted: true,
         refreshToken: true,
+        sessionVersion: true,
         admin: { select: { position: true } },
       },
     });
 
-    if (!user || !user.refreshToken) {
+    if (
+      !user ||
+      !user.refreshToken ||
+      (payload.sessionVersion ?? 0) !== user.sessionVersion
+    ) {
       return null; // deleted user or already logged out
     }
 
-    // Step 3 — confirm the token matches what we stored (plain-text)
-    if (user.refreshToken !== refreshToken) {
+    // Legacy plaintext records upgrade on rotation, without forcing sign-in.
+    const expectedToken = user.refreshToken.startsWith('sha256:')
+      ? this.hashRefreshToken(refreshToken)
+      : refreshToken;
+    if (user.refreshToken !== expectedToken) {
       // This token has already been rotated away (either genuine reuse, or —
       // far more commonly — a benign race: the same user has two tabs open,
       // both access tokens expired around the same moment, and the other tab
@@ -511,15 +603,26 @@ export class AuthService {
     }
 
     // Step 4 — rotate tokens
-    const newPayload: JwtPayload = { sub: user.id, email: user.email };
+    const newPayload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      sessionVersion: user.sessionVersion,
+    };
     const accessToken = this.generateAccessToken(newPayload); // JWT_SECRET
     const newRefreshToken = this.generateRefreshToken(newPayload); // JWT_REFRESH_SECRET
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refreshToken: newRefreshToken },
+    const rotated = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        refreshToken: user.refreshToken,
+        sessionVersion: user.sessionVersion,
+        ...notDeleted(),
+      },
+      data: { refreshToken: this.hashRefreshToken(newRefreshToken) },
     });
+    if (rotated.count !== 1) return null;
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Exclude the stored credential digest from the response.
     const { refreshToken: _omit, admin, ...safeUser } = user;
     return {
       accessToken,
@@ -685,7 +788,8 @@ export class AuthService {
       });
     }
 
-    const { password: _pw, refreshToken: _rt, ...safeUser } = user as any;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Exclude credentials from the returned user.
+    const { password: _pw, refreshToken: _rt, ...safeUser } = user;
     return this.login(safeUser);
   }
 }

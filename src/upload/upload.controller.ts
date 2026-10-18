@@ -1,3 +1,4 @@
+import type { UploadedImage } from './upload.service';
 // src/upload/upload.controller.ts
 import {
   Controller,
@@ -6,10 +7,8 @@ import {
   UploadedFile,
   UseInterceptors,
   BadRequestException,
-  UploadedFiles,
-  Delete,
 } from '@nestjs/common';
-import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { UploadService } from './upload.service';
 
 @Controller('upload')
@@ -19,7 +18,7 @@ export class UploadController {
   @Post('profile/:userId')
   @UseInterceptors(FileInterceptor('file'))
   async uploadProfilePicture(
-    @UploadedFile() file: any,
+    @UploadedFile() file: UploadedImage | undefined,
     @Param('userId') userId: string,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
@@ -29,7 +28,7 @@ export class UploadController {
   /** Upload an image for use inside the rich-text editor. Returns { url }. */
   @Post('editor-image')
   @UseInterceptors(FileInterceptor('file'))
-  async uploadEditorImage(@UploadedFile() file: any) {
+  async uploadEditorImage(@UploadedFile() file: UploadedImage | undefined) {
     if (!file) throw new BadRequestException('No file uploaded');
     return this.uploadService.uploadEditorImage(file);
   }
@@ -37,7 +36,7 @@ export class UploadController {
   /** Upload a blog post cover image. Returns { url }. */
   @Post('post-cover')
   @UseInterceptors(FileInterceptor('file'))
-  async uploadPostCover(@UploadedFile() file: any) {
+  async uploadPostCover(@UploadedFile() file: UploadedImage | undefined) {
     if (!file) throw new BadRequestException('No file uploaded');
     return this.uploadService.uploadPostCover(file);
   }

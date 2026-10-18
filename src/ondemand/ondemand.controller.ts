@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -10,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { PaymentRateLimitGuard } from 'src/paystack/payment-rate-limit.guard';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { OndemandService } from './ondemand.service';
 import { CreateServiceRequestDto } from './dto/create-service-request.dto';
@@ -50,9 +52,17 @@ export class OndemandController {
 
   /** Guest settles the invoice raised against their approved quote. */
   @Post('requests/track/:token/pay')
+  @UseGuards(PaymentRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   payRequestByToken(@Param('token') token: string, @Body() dto: PayOrderDto) {
     return this.ondemand.payRequestByToken(token, dto.reference);
+  }
+
+  @Post('requests/track/:token/initialize')
+  @UseGuards(PaymentRateLimitGuard)
+  @HttpCode(HttpStatus.OK)
+  initializeRequestByToken(@Param('token') token: string) {
+    return this.ondemand.initializeRequestByToken(token);
   }
 
   /** Guest buys fixed-price services without an account. */
@@ -70,9 +80,17 @@ export class OndemandController {
 
   /** Guest pays for their order via the magic link. */
   @Post('orders/track/:token/pay')
+  @UseGuards(PaymentRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   payGuestOrder(@Param('token') token: string, @Body() dto: PayOrderDto) {
     return this.ondemand.payOrderByToken(token, dto.reference);
+  }
+
+  @Post('orders/track/:token/initialize')
+  @UseGuards(PaymentRateLimitGuard)
+  @HttpCode(HttpStatus.OK)
+  initializeOrderByToken(@Param('token') token: string) {
+    return this.ondemand.initializeOrderByToken(token);
   }
 
   // ─── Authenticated client ──────────────────────────────────────────────────
@@ -80,45 +98,58 @@ export class OndemandController {
   @UseGuards(JwtAuthGuard)
   @Post('requests/mine')
   @HttpCode(HttpStatus.CREATED)
-  createMyRequest(@Req() req: any, @Body() dto: CreateServiceRequestDto) {
+  createMyRequest(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CreateServiceRequestDto,
+  ) {
     return this.ondemand.createRequest(dto, { userId: req.user.id });
   }
 
   /** Sidebar badge counts: quotes to approve and orders/invoices to pay. */
   @UseGuards(JwtAuthGuard)
   @Get('attention')
-  myAttention(@Req() req: any) {
+  myAttention(@Req() req: AuthenticatedRequest) {
     return this.ondemand.myAttentionCounts(req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('requests')
-  getMyRequests(@Req() req: any) {
+  getMyRequests(@Req() req: AuthenticatedRequest) {
     return this.ondemand.getMyRequests(req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('requests/:id')
-  getMyRequest(@Req() req: any, @Param('id') id: string) {
+  getMyRequest(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.ondemand.getMyRequest(req.user.id, id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('requests/:id/approve')
   @HttpCode(HttpStatus.OK)
-  approveMyRequest(@Req() req: any, @Param('id') id: string) {
+  approveMyRequest(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.ondemand.approveForUser(req.user.id, id);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PaymentRateLimitGuard)
   @Post('requests/:id/pay')
   @HttpCode(HttpStatus.OK)
   payMyRequest(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: PayOrderDto,
   ) {
     return this.ondemand.payRequest(req.user.id, id, dto.reference);
+  }
+
+  @UseGuards(JwtAuthGuard, PaymentRateLimitGuard)
+  @Post('requests/:id/initialize')
+  @HttpCode(HttpStatus.OK)
+  initializeMyRequest(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.ondemand.initializeRequest(req.user.id, id);
   }
 
   // ─── Orders (direct purchase) ──────────────────────────────────────────────
@@ -126,26 +157,37 @@ export class OndemandController {
   @UseGuards(JwtAuthGuard)
   @Post('orders')
   @HttpCode(HttpStatus.CREATED)
-  createOrder(@Req() req: any, @Body() dto: CreateOrderDto) {
+  createOrder(@Req() req: AuthenticatedRequest, @Body() dto: CreateOrderDto) {
     return this.ondemand.createOrder(dto, { userId: req.user.id });
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('orders')
-  getMyOrders(@Req() req: any) {
+  getMyOrders(@Req() req: AuthenticatedRequest) {
     return this.ondemand.getMyOrders(req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('orders/:id')
-  getMyOrder(@Req() req: any, @Param('id') id: string) {
+  getMyOrder(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.ondemand.getMyOrder(req.user.id, id);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PaymentRateLimitGuard)
   @Post('orders/:id/pay')
   @HttpCode(HttpStatus.OK)
-  payOrder(@Req() req: any, @Param('id') id: string, @Body() dto: PayOrderDto) {
+  payOrder(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: PayOrderDto,
+  ) {
     return this.ondemand.payOrder(req.user.id, id, dto.reference);
+  }
+
+  @UseGuards(JwtAuthGuard, PaymentRateLimitGuard)
+  @Post('orders/:id/initialize')
+  @HttpCode(HttpStatus.OK)
+  initializeMyOrder(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.ondemand.initializeOrder(req.user.id, id);
   }
 }

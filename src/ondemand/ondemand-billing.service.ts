@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
@@ -41,37 +41,6 @@ export class OndemandBillingService {
     private invoice: InvoiceService,
   ) {}
 
-  // ─── Paystack ──────────────────────────────────────────────────────────────
-
-  /**
-   * Verify a Paystack reference and assert it paid exactly `expectedNaira`.
-   * Throws unless the charge succeeded for the right amount.
-   */
-  async verifyPayment(reference: string, expectedNaira: number) {
-    const res = await fetch(
-      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
-          'Content-Type': 'application/json',
-        },
-      },
-    );
-    const body = await res.json();
-
-    if (!res.ok || !body?.status || body?.data?.status !== 'success') {
-      throw new BadRequestException(
-        body?.message ?? 'Payment was not successful.',
-      );
-    }
-    if (body.data.amount !== Math.round(expectedNaira * 100)) {
-      throw new BadRequestException(
-        'Payment amount did not match the amount due.',
-      );
-    }
-    return body.data as { amount: number; reference: string };
-  }
-
   // ─── Account provisioning ──────────────────────────────────────────────────
 
   /**
@@ -109,28 +78,43 @@ export class OndemandBillingService {
       });
     }
 
-    if (user.companyId) {
-      return { userId: user.id, companyId: user.companyId, user, isNewAccount };
-    }
-
-    const companyName =
-      contact.companyName?.trim() || contact.name?.trim() || email;
-    const company = await this.prisma.company.create({
-      data: {
-        name: companyName,
-        slug: slugify(companyName, { lower: true, strict: true }) || 'client',
-        companyID: this.generateCompanyId(companyName),
-        companyPhone: contact.phone ?? undefined,
-        amount: 0,
-      },
-      select: { id: true },
+    const userId = user.id;
+    return this.prisma.$transaction(async (database) => {
+      // Separate from financial settlement: concurrent guest attempts must not
+      // create competing companies and re-parent the same payer account.
+      await database.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      const current = await database.user.findUnique({
+        where: { id: userId },
+        select: { id: true, companyId: true, firstName: true, email: true },
+      });
+      if (!current) throw new Error('Payer account is no longer available');
+      if (current.companyId)
+        return {
+          userId,
+          companyId: current.companyId,
+          user: current,
+          isNewAccount,
+        };
+      const companyName =
+        contact.companyName?.trim() || contact.name?.trim() || email;
+      const company = await database.company.create({
+        data: {
+          name: companyName,
+          slug: slugify(companyName, { lower: true, strict: true }) || 'client',
+          companyID: this.generateCompanyId(companyName),
+          companyPhone: contact.phone ?? undefined,
+          amount: 0,
+        },
+        select: { id: true },
+      });
+      const attached = await database.user.updateMany({
+        where: { id: userId, companyId: null },
+        data: { companyId: company.id },
+      });
+      if (attached.count !== 1)
+        throw new Error('Payer account changed during provisioning');
+      return { userId, companyId: company.id, user: current, isNewAccount };
     });
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { companyId: company.id },
-    });
-
-    return { userId: user.id, companyId: company.id, user, isNewAccount };
   }
 
   private async uniqueUsername(name: string): Promise<string> {
@@ -189,7 +173,7 @@ export class OndemandBillingService {
         dueAt: args.dueInDays
           ? new Date(Date.now() + args.dueInDays * 24 * 60 * 60 * 1000)
           : null,
-        lineItems: args.lines as unknown as object,
+        lineItems: args.lines.map((line) => ({ ...line })),
         serviceRequestId: args.serviceRequestId,
         serviceOrderId: args.serviceOrderId,
       },
@@ -271,6 +255,7 @@ export class OndemandBillingService {
     paidAt: Date;
     trackUrl: string;
     isNewAccount: boolean;
+    strictDelivery?: boolean;
   }) {
     let pdf: string | undefined;
     try {
@@ -294,9 +279,11 @@ export class OndemandBillingService {
     } catch (err) {
       // A missing PDF must never cost the customer their confirmation email.
       this.logger.error(`On-Demand receipt PDF failed: ${String(err)}`);
+      if (args.strictDelivery)
+        throw new Error('Receipt PDF generation failed.');
     }
 
-    await this.safeSend({
+    const sent = await this.safeSend({
       toEmail: args.toEmail,
       toName: args.toName,
       subject: `Payment confirmed — Staxis On-Demand (₦${args.total.toLocaleString('en-NG')})`,
@@ -315,6 +302,8 @@ export class OndemandBillingService {
           }
         : undefined,
     });
+    if (args.strictDelivery && !sent)
+      throw new Error('Receipt email delivery failed.');
   }
 
   /**
@@ -380,13 +369,16 @@ export class OndemandBillingService {
   }
 
   /** Email is a side effect of getting paid — it must never roll back the payment. */
-  private async safeSend(payload: Parameters<MailService['sendMail']>[0]) {
+  private async safeSend(
+    payload: Parameters<MailService['sendMail']>[0],
+  ): Promise<boolean> {
     try {
-      await this.mail.sendMail(payload);
+      return await this.mail.sendMail(payload);
     } catch (err) {
       this.logger.error(
         `On-Demand email to ${payload.toEmail} failed: ${String(err)}`,
       );
+      return false;
     }
   }
 

@@ -1,3 +1,7 @@
+import type { Prisma } from 'generated/prisma/client';
+type AuditSubmissionWithRecommendations = Prisma.AuditSubmissionGetPayload<{
+  include: { recommendations: { include: { track: true; plan: true } } };
+}>;
 import {
   Injectable,
   NotFoundException,
@@ -279,7 +283,7 @@ export class AuditService {
     };
   }
 
-  private async fireWebhook(submission: any) {
+  private async fireWebhook(submission: AuditSubmissionWithRecommendations) {
     const webhookUrl = process.env.MAKECOM_WEBHOOK_URL;
     if (!webhookUrl) return;
 
@@ -302,7 +306,7 @@ export class AuditService {
         submission.maxScore > 0
           ? Math.round((submission.totalScore / submission.maxScore) * 100)
           : 0,
-      recommendations: submission.recommendations.map((r: any) => ({
+      recommendations: submission.recommendations.map((r) => ({
         track: r.track?.title,
         plan: r.plan?.name ?? null,
         scorePct: Math.round(r.scorePct),
@@ -326,7 +330,9 @@ export class AuditService {
     }
   }
 
-  private async sendAuditResultsEmail(submission: any) {
+  private async sendAuditResultsEmail(
+    submission: AuditSubmissionWithRecommendations,
+  ) {
     const scorePct =
       submission.maxScore > 0
         ? Math.round((submission.totalScore / submission.maxScore) * 100)
@@ -349,7 +355,7 @@ export class AuditService {
       submission.recommendations.length > 0
         ? submission.recommendations
             .map(
-              (r: any) => `
+              (r) => `
               <tr>
                 <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-weight:600;font-size:14px;">${r.track?.title ?? ''}</td>
                 <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;">${r.label} · ${Math.round(r.scorePct)}%</td>

@@ -2,7 +2,6 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { CreateBroadcastDto } from './dto/create-broadcast.dto';
-import { AttachmentDto } from './dto/create-broadcast.dto';
 
 @Injectable()
 export class BroadcastService {
@@ -33,7 +32,7 @@ export class BroadcastService {
     trackIds?: string[],
     includeOnDemand?: boolean,
   ) {
-    let userIdSets: string[][] = [];
+    const userIdSets: string[][] = [];
 
     if (trackIds?.length) {
       const plans = await this.prisma.plan.findMany({
@@ -52,7 +51,11 @@ export class BroadcastService {
       const companyIds = companies.map((c) => c.id);
 
       const trackUsers = await this.prisma.user.findMany({
-        where: { isDeleted: false, role: 'CLIENT', companyId: { in: companyIds } },
+        where: {
+          isDeleted: false,
+          role: 'CLIENT',
+          companyId: { in: companyIds },
+        },
         select: { id: true },
       });
       userIdSets.push(trackUsers.map((u) => u.id));
@@ -82,9 +85,7 @@ export class BroadcastService {
 
     // Union all segment user IDs; when no filter is active, fetch everyone.
     const hasFilters = userIdSets.length > 0;
-    const mergedIds = hasFilters
-      ? [...new Set(userIdSets.flat())]
-      : undefined;
+    const mergedIds = hasFilters ? [...new Set(userIdSets.flat())] : undefined;
 
     const users = await this.prisma.user.findMany({
       where: {

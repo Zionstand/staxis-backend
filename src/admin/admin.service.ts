@@ -10,6 +10,7 @@ import { MailService } from 'src/mail/mail.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import slugify from 'slugify';
 import * as bcrypt from 'bcryptjs';
+import { publicTransaction } from 'src/payment/payment-snapshot.util';
 
 @Injectable()
 export class AdminService {
@@ -100,6 +101,9 @@ export class AdminService {
 
     const result = companies.map((c) => ({
       ...c,
+      transactions: c.transactions.map((transaction) =>
+        publicTransaction(transaction),
+      ),
       selectedPlans: c.selectedPlans.map((id) => planMap[id] ?? id),
     }));
 
@@ -138,7 +142,10 @@ export class AdminService {
       recentSignups,
     ] = await Promise.all([
       // All-time revenue
-      this.prisma.transaction.aggregate({ _sum: { amount: true } }),
+      this.prisma.transaction.aggregate({
+        where: { status: 'Paid' },
+        _sum: { amount: true },
+      }),
 
       // Open tickets count
       this.prisma.ticket.count({ where: { status: 'OPEN' } }),
@@ -150,6 +157,7 @@ export class AdminService {
 
       // Recent transactions for activity feed
       this.prisma.transaction.findMany({
+        where: { status: { in: ['Paid', 'Pending'] } },
         orderBy: { date: 'desc' },
         take: 8,
         include: { company: { select: { name: true } } },
@@ -157,7 +165,7 @@ export class AdminService {
 
       // Transactions in last 12 months for monthly chart
       this.prisma.transaction.findMany({
-        where: { date: { gte: twelveMonthsAgo } },
+        where: { date: { gte: twelveMonthsAgo }, status: 'Paid' },
         select: { amount: true, date: true },
         orderBy: { date: 'asc' },
       }),
@@ -433,10 +441,10 @@ export class AdminService {
     const activityFeed = [
       ...recentTransactions.slice(0, 5).map((tx) => ({
         type: 'payment' as const,
-        label: `Payment received — ₦${tx.amount.toLocaleString()}`,
+        label: `Payment ${tx.status === 'Paid' ? 'received' : 'pending'} — ₦${tx.amount.toLocaleString()}`,
         sub: tx.company.name,
         date: tx.date as unknown as string,
-        color: 'emerald',
+        color: tx.status === 'Paid' ? 'emerald' : 'amber',
       })),
       ...recentSignups.slice(0, 5).map((c) => ({
         type: 'signup' as const,
@@ -493,7 +501,10 @@ export class AdminService {
       recentAuditNew,
 
       // Activity
-      recentTransactions,
+      recentTransactions: recentTransactions.map((transaction) => ({
+        ...publicTransaction(transaction),
+        company: transaction.company,
+      })),
       activityFeed,
 
       // Manager workload
@@ -593,7 +604,9 @@ export class AdminService {
       },
       users: company.users,
       plans,
-      transactions: company.transactions,
+      transactions: company.transactions.map((transaction) =>
+        publicTransaction(transaction),
+      ),
       tickets: company.tickets,
     };
   }

@@ -1,8 +1,5 @@
-import {
-  Injectable,
-  NotFoundException,
-  ForbiddenException,
-} from '@nestjs/common';
+import type { Prisma } from 'generated/prisma/client';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreatePostDto } from './dto/create-post.dto';
@@ -109,7 +106,7 @@ export class BlogService {
     const limit = Number(query.limit) || 20;
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Prisma.PostWhereInput = {};
     if (query.status) where.status = query.status;
     if (query.search) {
       where.OR = [
@@ -153,7 +150,7 @@ export class BlogService {
     const limit = Number(query.limit) || 12;
     const skip = (page - 1) * limit;
 
-    const where: any = { status: 'PUBLISHED' };
+    const where: Prisma.PostWhereInput = { status: 'PUBLISHED' };
     if (query.category) where.category = query.category;
     if (query.search) {
       where.OR = [

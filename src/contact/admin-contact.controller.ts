@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -41,7 +42,7 @@ export class AdminContactController {
   updateStatus(
     @Param('id') id: string,
     @Body() dto: UpdateContactStatusDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.contact.updateStatus(id, dto, req.user.id);
   }

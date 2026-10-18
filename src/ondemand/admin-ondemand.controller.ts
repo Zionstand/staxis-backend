@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -57,7 +58,7 @@ export class AdminOndemandController {
   scope(
     @Param('id') id: string,
     @Body() dto: ScopeServiceRequestDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.ondemand.scope(id, dto, req.user.id);
   }
@@ -67,7 +68,7 @@ export class AdminOndemandController {
   transition(
     @Param('id') id: string,
     @Body() dto: TransitionServiceRequestDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.ondemand.transition(id, dto.status, req.user.id, dto.note);
   }
@@ -126,7 +127,7 @@ export class AdminOndemandController {
   transitionOrder(
     @Param('id') id: string,
     @Body() dto: TransitionOrderDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.ondemand.orderTransition(id, dto.status, req.user.id);
   }

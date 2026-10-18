@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -55,7 +56,10 @@ export class BroadcastController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
-  sendBroadcast(@Body() dto: CreateBroadcastDto, @Req() req: any) {
+  sendBroadcast(
+    @Body() dto: CreateBroadcastDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
     return this.broadcastService.sendBroadcast(dto, req.user?.id);
   }
 

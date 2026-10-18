@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   Body,
   Controller,
@@ -25,31 +26,43 @@ export class OnboardingController {
 
   @Post('profile')
   @HttpCode(HttpStatus.OK)
-  async updateProfile(@Request() req, @Body() dto: UpdateProfileDto) {
+  async updateProfile(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: UpdateProfileDto,
+  ) {
     return this.onboardingService.updateProfile(req.user.id, dto);
   }
 
   @Post('company')
   @HttpCode(HttpStatus.OK)
-  async createCompany(@Request() req, @Body() dto: CreateCompanyDto) {
+  async createCompany(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: CreateCompanyDto,
+  ) {
     return this.onboardingService.createCompany(req.user.id, dto);
   }
 
   @Post('plan')
   @HttpCode(HttpStatus.OK)
-  async selectPlans(@Request() req, @Body() dto: SelectPlansDto) {
+  async selectPlans(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: SelectPlansDto,
+  ) {
     return this.onboardingService.selectPlans(req.user.id, dto);
   }
 
   @Post('trial')
   @HttpCode(HttpStatus.OK)
-  async startTrial(@Request() req, @Body() dto: SelectPlansDto) {
+  async startTrial(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: SelectPlansDto,
+  ) {
     return this.onboardingService.startTrial(req.user.id, dto);
   }
 
   @Patch('complete')
   @HttpCode(HttpStatus.OK)
-  async completeOnboarding(@Request() req) {
+  async completeOnboarding(@Request() req: AuthenticatedRequest) {
     return this.onboardingService.completeOnboarding(req.user.id);
   }
 }

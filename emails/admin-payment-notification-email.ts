@@ -8,6 +8,7 @@ export const AdminPaymentNotificationEmail = ({
   billingCycle,
   reference,
   paidAt,
+  requiresReview = false,
 }: {
   userFirstName: string;
   userLastName: string;
@@ -18,6 +19,7 @@ export const AdminPaymentNotificationEmail = ({
   billingCycle: string;
   reference: string;
   paidAt: Date;
+  requiresReview?: boolean;
 }) => {
   const cycleLabel =
     billingCycle === 'annually'
@@ -72,7 +74,7 @@ export const AdminPaymentNotificationEmail = ({
             <!-- Success Banner -->
             <tr>
               <td style="background-color:#f0fdf4;padding:14px 40px;text-align:center;border-bottom:1px solid #dcfce7;">
-                <p style="margin:0;font-size:14px;font-weight:600;color:#16a34a;">&#10003; &nbsp;A subscriber payment has been verified and processed.</p>
+                <p style="margin:0;font-size:14px;font-weight:600;color:#16a34a;">&#10003; &nbsp;${requiresReview ? 'An older checkout payment was verified and requires review. The newer subscription is unchanged.' : 'A subscriber payment has been verified and processed.'}</p>
               </td>
             </tr>
 

@@ -11,7 +11,7 @@ Guidance for AI coding agents (Codex, Cursor, and others) working in `staxis-bac
 Full detail is in CLAUDE.md; these are the ones that cause the most wasted time:
 
 1. **Import Prisma from `generated/prisma/client` and `generated/prisma/enums`, never `@prisma/client`.** The client is generated into `generated/` (gitignored). If those imports don't resolve, run `pnpm exec prisma generate`.
-2. **There are no migrations.** `entrypoint.sh` runs `prisma db push --accept-data-loss` on every container start, so a careless schema change can drop production columns. `make migrate` is a no-op. Back up with `make backup-db` first.
+2. **There are no migrations.** `entrypoint.sh` runs `prisma db push` on each container start without `--accept-data-loss`; Prisma refuses changes that require data loss unless explicitly allowed. Review schema diffs and back up with `make backup-db` before schema changes. `make migrate` is a no-op.
 3. **`SubscriptionGuard` is global** (`APP_GUARD`), and the entitlement rule lives in `src/guards/subscription.util.ts`. Change the rule there so the guard and the `/user/subscription` endpoint stay in agreement.
 4. **`ValidationPipe` runs with `whitelist` + `forbidNonWhitelisted`.** Any request field missing from its DTO is a 400, not a silent drop.
 5. **`src/auth/token.service.ts` is dead code** signing with a different secret (`JWT_ACCESS_SECRET`) than the one `JwtStrategy` validates (`JWT_SECRET`). `AuthService` is the live path — build there.
@@ -31,4 +31,4 @@ pnpm run lint
 pnpm run build
 ```
 
-Note that `pnpm test` currently fails to compile for every suite — see `nextSteps.md`. That is a known pre-existing issue, not something your change caused; the existing specs are all Nest CLI stubs with no real assertions.
+The unit suite includes authentication, authorization, payment and recovery regression tests. Run `pnpm test -- --runInBand` alongside lint/build. The e2e suite requires configured services and a test database; unit success does not establish live database concurrency behavior. See `nextSteps.md` for the latest verified results.

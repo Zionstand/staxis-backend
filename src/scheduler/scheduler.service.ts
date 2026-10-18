@@ -428,7 +428,6 @@ export class SchedulerService {
 
     for (const txn of unreconciled) {
       const email = txn.customer?.email?.toLowerCase();
-      const amountNaira = txn.amount / 100;
       if (!email) continue;
 
       const order = staleOrders.find(
@@ -440,7 +439,7 @@ export class SchedulerService {
 
       if (order) {
         try {
-          await this.settleOrder(order, txn.reference, amountNaira);
+          await this.settleOrder(order, txn.reference);
           count++;
           this.logger.log(
             `Reconciled order #${order.orderNumber} (${txn.reference})`,
@@ -495,14 +494,25 @@ export class SchedulerService {
       },
     );
     if (!res.ok) return [];
-    const body = await res.json();
+    const body = (await res.json()) as {
+      data?: {
+        reference: string;
+        amount: number;
+        customer: { email: string };
+      }[];
+    };
     return body?.data ?? [];
   }
 
   private async settleOrder(
-    order: { id: string; orderNumber: number; total: number; userId: string | null; companyId: string | null },
+    order: {
+      id: string;
+      orderNumber: number;
+      total: number;
+      userId: string | null;
+      companyId: string | null;
+    },
     reference: string,
-    _amount: number,
   ) {
     await this.prisma.$transaction([
       this.prisma.serviceOrder.update({
@@ -533,7 +543,13 @@ export class SchedulerService {
   }
 
   private async settleRequest(
-    request: { id: string; requestNumber: number; quotedAmount: number | null; userId: string | null; companyId: string | null },
+    request: {
+      id: string;
+      requestNumber: number;
+      quotedAmount: number | null;
+      userId: string | null;
+      companyId: string | null;
+    },
     reference: string,
   ) {
     const amount = request.quotedAmount ?? 0;

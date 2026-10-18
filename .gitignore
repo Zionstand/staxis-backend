@@ -65,3 +65,9 @@ backups/
 
 # Local agent handoff notes
 /nextSteps.md
+
+# Generated local audit exports and infrastructure comparison report
+/dependency-audit-*.json
+/cloudflare-migration-report.html
+.claude/settings.local.json
+.claude/worktrees/

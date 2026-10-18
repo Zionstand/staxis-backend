@@ -7,7 +7,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 # Install pnpm via npm — avoids corepack hitting the npm registry at build time
-RUN npm install -g pnpm --prefer-offline 2>/dev/null || npm install -g pnpm
+RUN npm install -g pnpm@10.34.7 --prefer-offline
 
 # Copy dependency manifests first — maximises Docker layer cache hits.
 # A code change won't invalidate the install layer unless these change.
@@ -23,7 +23,7 @@ COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 
 # Install ALL dependencies (dev deps required to compile)
 # postinstall runs `prisma generate` automatically
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # Copy application source
 COPY src ./src

@@ -1,3 +1,18 @@
+import type { Prisma, User, Ticket } from 'generated/prisma/client';
+import type { Priority } from 'generated/prisma/enums';
+type TicketWithCompany = Prisma.TicketGetPayload<{
+  select: typeof ticketSelect;
+}>;
+type TicketWithCreator = Prisma.TicketGetPayload<{
+  select: {
+    id: true;
+    ticketNumber: true;
+    subject: true;
+    createdBy: {
+      select: { firstName: true; lastName: true; email: true };
+    };
+  };
+}>;
 import {
   ForbiddenException,
   Injectable,
@@ -22,6 +37,7 @@ const ticketSelect = {
   id: true,
   ticketNumber: true,
   subject: true,
+  description: true,
   category: true,
   priority: true,
   status: true,
@@ -207,7 +223,7 @@ export class TicketService {
     return this.prisma.ticket.findMany({
       where: {
         ...(status ? { status } : {}),
-        ...(priority ? { priority: priority as any } : {}),
+        ...(priority ? { priority: priority as Priority } : {}),
         ...(search
           ? {
               OR: [
@@ -411,7 +427,11 @@ export class TicketService {
 
   // ─── Email helpers ───────────────────────────────────────────────────────────
 
-  private async notifyAdminsUserReply(ticket: any, user: any, body: string) {
+  private async notifyAdminsUserReply(
+    ticket: Ticket,
+    user: Pick<User, 'firstName' | 'lastName' | 'email'> | null,
+    body: string,
+  ) {
     const admins = await this.prisma.user.findMany({
       where: { role: 'ADMIN', isDeleted: false },
       select: { email: true, firstName: true, lastName: true },
@@ -421,7 +441,7 @@ export class TicketService {
       <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
         <h2 style="color:#111">Customer replied on Ticket #${ticket.ticketNumber}</h2>
         <p><strong>Subject:</strong> ${ticket.subject}</p>
-        <p><strong>From:</strong> ${user.firstName} ${user.lastName} (${user.email})</p>
+        <p><strong>From:</strong> ${user?.firstName} ${user?.lastName} (${user?.email})</p>
         <hr/>
         <p style="white-space:pre-wrap">${body}</p>
         <p style="margin-top:24px">
@@ -442,7 +462,10 @@ export class TicketService {
     }
   }
 
-  private async notifyAdminsNewTicket(ticket: any, user: any) {
+  private async notifyAdminsNewTicket(
+    ticket: TicketWithCompany,
+    user: Pick<User, 'firstName' | 'lastName' | 'email'> | null,
+  ) {
     const admins = await this.prisma.user.findMany({
       where: { role: 'ADMIN', isDeleted: false },
       select: { email: true, firstName: true, lastName: true },
@@ -452,7 +475,7 @@ export class TicketService {
       <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
         <h2 style="color:#111">New Support Ticket #${ticket.ticketNumber}</h2>
         <p><strong>Subject:</strong> ${ticket.subject}</p>
-        <p><strong>From:</strong> ${user.firstName} ${user.lastName} (${user.email})</p>
+        <p><strong>From:</strong> ${user?.firstName} ${user?.lastName} (${user?.email})</p>
         <p><strong>Company:</strong> ${ticket.company?.name ?? '—'}</p>
         <p><strong>Priority:</strong> ${ticket.priority}</p>
         <p><strong>Category:</strong> ${ticket.category}</p>
@@ -470,7 +493,10 @@ export class TicketService {
     }
   }
 
-  private async notifyUserStatusChange(ticket: any, status: TicketStatus) {
+  private async notifyUserStatusChange(
+    ticket: TicketWithCreator,
+    status: TicketStatus,
+  ) {
     const STATUS_LABELS: Record<string, string> = {
       OPEN: 'Open',
       IN_PROGRESS: 'In Progress',
@@ -501,7 +527,7 @@ export class TicketService {
     });
   }
 
-  private async notifyUserReply(ticket: any, body: string) {
+  private async notifyUserReply(ticket: TicketWithCreator, body: string) {
     const html = `
       <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
         <h2 style="color:#111">New reply on your ticket #${ticket.ticketNumber}</h2>

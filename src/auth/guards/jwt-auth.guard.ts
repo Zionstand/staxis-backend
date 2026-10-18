@@ -28,7 +28,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     return super.canActivate(context);
   }
 
-  handleRequest(err, user, info, context: ExecutionContext) {
+  handleRequest<TUser>(
+    err: unknown,
+    user: TUser,
+    info: unknown,
+    context: ExecutionContext,
+  ): TUser {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -41,7 +46,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     // For protected routes, require authentication
     if (err || !user) {
-      throw err || new UnauthorizedException('Invalid or expired token');
+      throw err instanceof Error
+        ? err
+        : new UnauthorizedException('Invalid or expired token');
     }
     return user;
   }

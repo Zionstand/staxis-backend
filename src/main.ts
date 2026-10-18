@@ -8,14 +8,23 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { json, urlencoded } from 'express';
+import { configureRequestBody } from 'src/config/request-body';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
+
+  // Empty by default. Trust only the actual reverse proxy addresses/CIDRs;
+  // blanket trust lets callers forge IPs and evade authentication limits.
+  const trustedProxies = (process.env.TRUSTED_PROXY_CIDRS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (trustedProxies.length) app.set('trust proxy', trustedProxies);
 
   // Increase request body size limit
-  app.use(json({ limit: '10mb' }));
-  app.use(urlencoded({ extended: true, limit: '10mb' }));
+  configureRequestBody(app);
 
   const allowedOrigins = (process.env.FRONTEND_URL ?? '')
     .split(',')
@@ -59,4 +68,4 @@ async function bootstrap() {
   // await app.listen(process.env.PORT ?? 8000);
   await app.listen(process.env.PORT || 10000, '0.0.0.0');
 }
-bootstrap();
+void bootstrap();

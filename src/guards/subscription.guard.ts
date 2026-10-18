@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from 'src/auth/authenticated-request';
+import type { Response } from 'express';
 import {
   CanActivate,
   ExecutionContext,
@@ -21,7 +23,12 @@ export class SubscriptionGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<{
+      user?: AuthenticatedUser;
+      method: string;
+      body?: { category?: string };
+      params?: { id?: string };
+    }>();
     const user = request.user;
 
     // Not authenticated — let JwtAuthGuard handle it
@@ -94,7 +101,7 @@ export class SubscriptionGuard implements CanActivate {
     if (entitlement.allowed) {
       // Within the 7-day grace period — allow the write but signal the client.
       if (entitlement.inGrace && entitlement.gracePeriodEndsAt) {
-        const res = context.switchToHttp().getResponse();
+        const res = context.switchToHttp().getResponse<Response>();
         res.setHeader('X-Subscription-Warning', 'grace-period');
         res.setHeader(
           'X-Grace-Period-Ends',

@@ -8,6 +8,10 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
 import { evaluateSubscription } from 'src/guards/subscription.util';
+import {
+  publicTransaction,
+  transactionSelect,
+} from 'src/payment/payment-snapshot.util';
 
 @Injectable()
 export class UserService {
@@ -179,10 +183,23 @@ export class UserService {
       throw new BadRequestException('Current password is incorrect');
     }
     const hashed = await bcrypt.hash(newPassword, 10);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { password: hashed },
+    const changed = await this.prisma.user.updateMany({
+      where: {
+        id: userId,
+        password: user.password,
+        sessionVersion: user.sessionVersion,
+        isDeleted: false,
+      },
+      data: {
+        password: hashed,
+        refreshToken: null,
+        resetOTP: null,
+        resetOTPExpiry: null,
+        sessionVersion: { increment: 1 },
+      },
     });
+    if (changed.count !== 1)
+      throw new BadRequestException('Please sign in again');
     return { message: 'Password changed successfully' };
   }
 
@@ -193,6 +210,8 @@ export class UserService {
         company: {
           include: {
             transactions: {
+              where: { status: { not: 'Hidden' } },
+              select: transactionSelect,
               orderBy: { date: 'desc' },
               take: 5,
             },
@@ -235,7 +254,7 @@ export class UserService {
     if (company) {
       const [spentAgg, resolvedCount] = await Promise.all([
         this.prisma.transaction.aggregate({
-          where: { companyId: company.id },
+          where: { companyId: company.id, status: 'Paid' },
           _sum: { amount: true },
         }),
         this.prisma.ticket.count({
@@ -298,7 +317,9 @@ export class UserService {
             subscriptionType: company.subscriptionType,
           }
         : null,
-      transactions: company?.transactions ?? [],
+      transactions: (company?.transactions ?? []).map((transaction) =>
+        publicTransaction(transaction, userId),
+      ),
       openTicketsCount: company?.tickets?.length ?? 0,
       resolvedTicketsCount,
       totalSpent,
@@ -327,18 +348,21 @@ export class UserService {
 
     const [transactions, total] = await Promise.all([
       this.prisma.transaction.findMany({
-        where: { companyId: user.companyId },
+        where: { companyId: user.companyId, status: { not: 'Hidden' } },
+        select: transactionSelect,
         orderBy: { date: 'desc' },
         skip: (safePage - 1) * safeLimit,
         take: safeLimit,
       }),
       this.prisma.transaction.count({
-        where: { companyId: user.companyId },
+        where: { companyId: user.companyId, status: { not: 'Hidden' } },
       }),
     ]);
 
     return {
-      transactions,
+      transactions: transactions.map((transaction) =>
+        publicTransaction(transaction, userId),
+      ),
       total,
       page: safePage,
       limit: safeLimit,

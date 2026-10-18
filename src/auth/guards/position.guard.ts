@@ -1,3 +1,4 @@
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import {
   CanActivate,
   ExecutionContext,
@@ -20,7 +21,9 @@ export class PositionGuard implements CanActivate {
     // No position restriction on this route
     if (!required || required.length === 0) return true;
 
-    const request = context.switchToHttp().getRequest();
+    const request = context
+      .switchToHttp()
+      .getRequest<Partial<AuthenticatedRequest>>();
     const user = request.user;
 
     if (!user?.adminPosition || !required.includes(user.adminPosition)) {

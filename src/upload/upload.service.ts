@@ -1,3 +1,8 @@
+export interface UploadedImage {
+  originalname: string;
+  mimetype: string;
+  buffer: Buffer;
+}
 import {
   Injectable,
   InternalServerErrorException,
@@ -29,7 +34,7 @@ export class UploadService {
     });
   }
 
-  async uploadProfilePicture(userId: string, file: any) {
+  async uploadProfilePicture(userId: string, file: UploadedImage) {
     try {
       // 🔹 Fetch user to check for existing image
       const user = await this.prisma.user.findUnique({
@@ -83,13 +88,13 @@ export class UploadService {
         imageUrl: fileUrl,
         user: updatedUser,
       };
-    } catch (err) {
+    } catch {
       throw new InternalServerErrorException('Cloudflare R2 upload failed');
     }
   }
 
   /** Upload an image for the rich-text editor (no user association). */
-  async uploadEditorImage(file: any): Promise<{ url: string }> {
+  async uploadEditorImage(file: UploadedImage): Promise<{ url: string }> {
     const key = `editor-images/${randomUUID()}-${file.originalname}`;
     await this.s3.send(
       new PutObjectCommand({
@@ -104,7 +109,7 @@ export class UploadService {
   }
 
   /** Upload a blog post cover image. Returns { url }. */
-  async uploadPostCover(file: any): Promise<{ url: string }> {
+  async uploadPostCover(file: UploadedImage): Promise<{ url: string }> {
     const key = `post-covers/${randomUUID()}-${file.originalname}`;
     await this.s3.send(
       new PutObjectCommand({
