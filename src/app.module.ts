@@ -26,6 +26,7 @@ import { ContactModule } from './contact/contact.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { SubscriptionGuard } from './guards/subscription.guard';
 import { PaymentReconciliationModule } from './reconciliation/payment-reconciliation.module';
+import { PortalModule } from './portal/portal.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { PaymentReconciliationModule } from './reconciliation/payment-reconcilia
     OndemandModule,
     ContactModule,
     PaymentReconciliationModule,
+    PortalModule,
     EventEmitterModule.forRoot(),
   ],
   controllers: [AppController],
