@@ -1,4 +1,5 @@
 import { AuthController } from './auth.controller';
+import { EmailVerificationService } from './email-verification.service';
 import { AuthService } from './auth.service';
 
 describe('AuthController recovery boundary', () => {
@@ -7,7 +8,10 @@ describe('AuthController recovery boundary', () => {
     sendPasswordResetOTP: jest.fn(),
     verifyCode: jest.fn(),
   };
-  const controller = new AuthController(auth as unknown as AuthService);
+  const controller = new AuthController(
+    auth as unknown as AuthService,
+    {} as unknown as EmailVerificationService,
+  );
 
   beforeEach(() => jest.resetAllMocks());
 

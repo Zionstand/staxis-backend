@@ -5,6 +5,7 @@ import { AuthRateLimitService } from './auth-rate-limit.service';
 import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import type { AuthService } from './auth.service';
+import type { EmailVerificationService } from './email-verification.service';
 import type { PrismaService } from 'src/prisma/prisma.service';
 
 jest.mock('src/prisma/prisma.service', () => ({ PrismaService: class {} }));
@@ -116,7 +117,10 @@ describe('authentication abuse controls', () => {
       verifyTurnstile: jest.fn(),
       sendPasswordResetOTP: jest.fn().mockResolvedValue({ message: 'sent' }),
     };
-    const controller = new AuthController(service as unknown as AuthService);
+    const controller = new AuthController(
+      service as unknown as AuthService,
+      {} as unknown as EmailVerificationService,
+    );
     await controller.forgotPassword({ email: 'u@example.com' });
     expect(service.verifyTurnstile).not.toHaveBeenCalled();
     await controller.forgotPassword({
