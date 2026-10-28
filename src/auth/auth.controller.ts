@@ -11,6 +11,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { EmailVerificationService } from './email-verification.service';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import type { Response, Request as ExpressRequest } from 'express';
 import { RegisterUserDto } from './dto/register-user.dto';
@@ -22,7 +26,10 @@ import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 @Controller('auth')
 @UseGuards(AuthRateLimitGuard)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly emailVerification: EmailVerificationService,
+  ) {}
 
   private refreshCredential(req: ExpressRequest): string | undefined {
     const cookies = req.cookies as Record<string, unknown> | undefined;
@@ -125,6 +132,10 @@ export class AuthController {
 
     this.setAuthCookies(res, access_token, refresh_token);
 
+    // The welcome email is already sent; this one asks them to confirm the address. A failed
+    // send never blocks sign-up, they can ask for another from the portal link.
+    void this.emailVerification.send(user.id).catch(() => undefined);
+
     return res.json({
       user,
       message: `Welcome to Staxis, ${user.firstName}`,
@@ -146,6 +157,24 @@ export class AuthController {
     this.clearAuthCookies(res);
 
     return res.json({ message: "You've been logged out successfully" });
+  }
+
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  async verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.emailVerification.verify(dto.token);
+  }
+
+  // A signed-in person asks for a new verification email. Allowed on a lapsed subscription:
+  // verifying an address is not a gated feature.
+  @UseGuards(JwtAuthGuard)
+  @SkipSubscriptionCheck()
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.OK)
+  async resendVerification(
+    @Req() req: ExpressRequest & { user: { id: string } },
+  ) {
+    return this.emailVerification.send(req.user.id);
   }
 
   @Post('forgot-password')

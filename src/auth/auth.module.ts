@@ -8,6 +8,7 @@ import { LocalStrategy } from './strategies/local.strategies';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuthRateLimitService } from './auth-rate-limit.service';
 import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
+import { EmailVerificationService } from './email-verification.service';
 
 @Module({
   imports: [JwtModule.register({})],
@@ -16,6 +17,7 @@ import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
     AuthRateLimitService,
     AuthRateLimitGuard,
     AuthService,
+    EmailVerificationService,
     TokenService,
     JwtAuthGuard,
     LocalStrategy,

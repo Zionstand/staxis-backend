@@ -70,13 +70,19 @@ export class PortalHandoffService {
     if (!user) throw new ForbiddenException('Account not found');
     // The portal links people by email, so only an email this person has proved is sent.
     if (!user.emailVerified) {
-      throw new ForbiddenException(
-        'Verify your email before opening the portal',
-      );
+      throw new ForbiddenException({
+        statusCode: 403,
+        message: 'Verify your email before opening the portal',
+        code: 'email_not_verified',
+      });
     }
     const staff = user.role === 'ADMIN';
     if (!staff && !user.companyId) {
-      throw new ForbiddenException('Finish setting up your company first');
+      throw new ForbiddenException({
+        statusCode: 403,
+        message: 'Finish setting up your company first',
+        code: 'company_required',
+      });
     }
 
     const token = this.jwt.sign(
