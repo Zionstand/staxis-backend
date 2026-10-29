@@ -43,7 +43,7 @@ export class ReengagementPublicController {
     return valid
       ? page(
           'You are unsubscribed',
-          'You will not receive any more setup or renewal reminders from Staxis. Account and billing notices still apply while your subscription is active.',
+          'You will not receive any more setup or renewal reminders or holiday greetings from Staxis. Account and billing notices still apply while your subscription is active.',
         )
       : page(
           'That link is not valid',

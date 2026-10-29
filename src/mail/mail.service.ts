@@ -121,6 +121,38 @@ export class MailService {
     return { sent, failed };
   }
 
+  /** Send a different message to each recipient, in batches of 50. */
+  async sendPersonalizedBulk(
+    messages: { email: string; name: string; subject: string; html: string }[],
+  ): Promise<{ sent: number; failed: number }> {
+    const BATCH_SIZE = 50;
+    let sent = 0;
+    let failed = 0;
+    for (let i = 0; i < messages.length; i += BATCH_SIZE) {
+      const batch = messages.slice(i, i + BATCH_SIZE);
+      try {
+        await this.mailjet.post('send', { version: 'v3.1' }).request({
+          Messages: batch.map((m) => ({
+            From: {
+              Email: process.env.SENDER_EMAIL_ADDRESS,
+              Name: SENDER_NAME,
+            },
+            To: [{ Email: m.email, Name: m.name }],
+            Subject: m.subject,
+            HTMLPart: m.html,
+          })),
+        });
+        sent += batch.length;
+      } catch (err) {
+        this.logger.error(
+          `Personalised send batch ${i}–${i + batch.length} failed: ${err}`,
+        );
+        failed += batch.length;
+      }
+    }
+    return { sent, failed };
+  }
+
   /** Send an email to the admin (reads ADMIN_EMAIL_ADDRESS from env). */
   async sendAdminMail({
     subject,

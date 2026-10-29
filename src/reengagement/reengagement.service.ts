@@ -700,7 +700,7 @@ export class ReengagementService {
       .slice(0, 32);
   }
 
-  private unsubscribeUrl(userId: string): string {
+  unsubscribeUrl(userId: string): string {
     const base = (
       process.env.BACKEND_URL ?? `http://localhost:${process.env.PORT ?? 10000}`
     ).replace(/\/$/, '');
