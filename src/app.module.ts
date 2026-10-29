@@ -14,6 +14,7 @@ import { SeoModule } from './seo/seo.module';
 import { SolutionModule } from './solution/solution.module';
 import { MailModule } from './mail/mail.module';
 import { BroadcastModule } from './broadcast/broadcast.module';
+import { HolidayModule } from './holiday/holiday.module';
 import { BlogModule } from './blog/blog.module';
 import { AuditModule } from './audit/audit.module';
 import { TicketModule } from './ticket/ticket.module';
@@ -42,6 +43,7 @@ import { PortalModule } from './portal/portal.module';
     SeoModule,
     SolutionModule,
     BroadcastModule,
+    HolidayModule,
     BlogModule,
     AuditModule,
     TicketModule,

@@ -893,6 +893,64 @@ model ContactMessage {
 }
 
 // Broadcast emails sent by admin to users
+// ─── Holiday broadcasts ───────────────────────────────────────────────────────
+// A greeting that goes to every client around a Nigerian public holiday. A campaign is the
+// holiday and its message; an occurrence is one year's date for it.
+enum HolidayRule {
+  FIXED   // same month and day every year
+  EASTER  // a set number of days from Easter Sunday
+  MOVABLE // staff enter and approve the date each year (Islamic holidays, one-off declarations)
+}
+
+enum HolidayStatus {
+  PENDING_APPROVAL // a date staff entered, not yet approved to send
+  SCHEDULED
+  SENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+model HolidayCampaign {
+  id           String      @id @default(uuid())
+  key          String      @unique
+  name         String
+  rule         HolidayRule
+  month        Int?
+  day          Int?
+  easterOffset Int?
+  subject      String
+  content      String      @db.Text // HTML body; {{firstName}} {{holiday}} {{year}}
+  inAppMessage String
+  daysBefore   Int         @default(0)
+  enabled      Boolean     @default(true)
+  occurrences  HolidayOccurrence[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+}
+
+model HolidayOccurrence {
+  id             String          @id @default(uuid())
+  campaignId     String
+  campaign       HolidayCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  year           Int
+  date           DateTime        @db.Date
+  status         HolidayStatus
+  approvedById   String?
+  approvedAt     DateTime?
+  claimedAt      DateTime?
+  sentAt         DateTime?
+  recipientCount Int             @default(0)
+  failedCount    Int             @default(0)
+  broadcastId    String?
+  error          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([campaignId, year])
+  @@index([status, date])
+}
+
 model Broadcast {
   id             String    @id @default(uuid())
   subject        String
@@ -953,6 +1011,9 @@ model PushToken {
 }
 
 enum NotificationType {
+  // Holidays
+  HOLIDAY_GREETING
+
   // Auth & Account
   ACCOUNT_CREATED
   EMAIL_VERIFIED
