@@ -175,10 +175,10 @@ describe('HolidayService.processDue', () => {
     );
     expect(messages[0].html).toContain('https://api.test/unsub?u=u1');
     expect(messages[1].html).toContain('Hello &lt;i&gt;Tunde&lt;/i&gt;');
+    const noticeCalls = prisma.notification.createMany.mock
+      .calls as unknown[][];
     const notices = (
-      prisma.notification.createMany.mock.calls[0][0] as {
-        data: { type: string; userId: string }[];
-      }
+      noticeCalls[0][0] as { data: { type: string; userId: string }[] }
     ).data;
     expect(notices.map((n) => n.type)).toEqual([
       'HOLIDAY_GREETING',
