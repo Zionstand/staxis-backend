@@ -743,6 +743,30 @@ model Post {
   updatedAt   DateTime  @updatedAt
 }
 
+// ─── Careers ─────────────────────────────────────────────────────────────────
+// Open roles shown on the public careers page. Plain text only: lists are one item per entry.
+model JobOpening {
+  id               String    @id @default(uuid())
+  title            String
+  slug             String    @unique
+  department       String
+  location         String
+  workMode         String    @default("ONSITE")    // ONSITE | HYBRID | REMOTE
+  employmentType   String    @default("FULL_TIME") // FULL_TIME | PART_TIME | CONTRACT | INTERNSHIP
+  summary          String
+  description      String    @db.Text
+  responsibilities String[]
+  requirements     String[]
+  applyEmail       String?
+  status           String    @default("DRAFT")     // DRAFT | PUBLISHED | CLOSED
+  publishedAt      DateTime?
+  closesAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, publishedAt])
+}
+
 // ─── Audit Tool ──────────────────────────────────────────────────────────────
 
 model AuditQuestion {
