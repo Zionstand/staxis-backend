@@ -4,10 +4,13 @@ import { AuthModule } from 'src/auth/auth.module';
 import { PrismaModule } from 'src/prisma/prisma.module';
 import { PortalHandoffController } from './portal-handoff.controller';
 import { PortalHandoffService } from './portal-handoff.service';
+import { PortalSyncController } from './portal-sync.controller';
+import { PortalSyncGuard } from './portal-sync.guard';
+import { PortalSyncService } from './portal-sync.service';
 
 @Module({
   imports: [AuthModule, PrismaModule, JwtModule.register({})],
-  controllers: [PortalHandoffController],
-  providers: [PortalHandoffService],
+  controllers: [PortalHandoffController, PortalSyncController],
+  providers: [PortalHandoffService, PortalSyncService, PortalSyncGuard],
 })
 export class PortalModule {}
