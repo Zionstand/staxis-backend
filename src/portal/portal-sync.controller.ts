@@ -1,0 +1,32 @@
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Public } from 'src/decorators/public.decorator';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
+import { PortalSyncGuard } from './portal-sync.guard';
+import { PortalSyncService } from './portal-sync.service';
+
+// Read-only company and plan details for the portal's API. Public to the global guards because
+// the caller is a service, not a signed-in person; PortalSyncGuard is the only gate.
+@Public()
+@SkipSubscriptionCheck()
+@UseGuards(PortalSyncGuard)
+@Controller('portal/sync')
+export class PortalSyncController {
+  constructor(private readonly sync: PortalSyncService) {}
+
+  @Get('companies')
+  search(@Query('q') q?: string) {
+    return this.sync.search((q ?? '').slice(0, 100));
+  }
+
+  @Get('companies/:id')
+  one(@Param('id', ParseUUIDPipe) id: string) {
+    return this.sync.one(id);
+  }
+}
