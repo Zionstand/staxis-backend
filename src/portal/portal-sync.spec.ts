@@ -76,6 +76,12 @@ describe('PortalSyncService', () => {
         name: 'ELITE',
         price: 175000,
         responseTime: 'Critical issue response: < 2 hours',
+        setupFee: null,
+        forLabel: 'complex infrastructure',
+        features: ['Everything in Advanced'],
+        isCustom: false,
+        order: 3,
+        trackId: 't1',
         track: { label: 'TRACK 1', title: 'Website Management & Security' },
       },
     ]);
@@ -106,6 +112,12 @@ describe('PortalSyncService', () => {
             name: 'ELITE',
             price: 175000,
             responseTime: 'Critical issue response: < 2 hours',
+            setupFee: null,
+            forLabel: 'complex infrastructure',
+            features: ['Everything in Advanced'],
+            isCustom: false,
+            order: 3,
+            trackId: 't1',
             track: 'Website Management & Security',
           },
         ],
@@ -131,6 +143,53 @@ describe('PortalSyncService', () => {
     expect((await service.one('c1')).company.name).toBe('FreshYouth MK');
     findUnique.mockResolvedValueOnce(null);
     await expect(service.one('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('lists active plans by track in display order, with their text', async () => {
+    const trackFindMany = jest.fn().mockResolvedValue([
+      {
+        id: 't1',
+        title: 'Digital Systems',
+        label: 'TRACK 1',
+        plans: [
+          {
+            id: 'p1',
+            name: 'Elite',
+            price: 185000,
+            setupFee: null,
+            responseTime: 'Incident response: 2 hours',
+            forLabel: 'complex infrastructure',
+            features: [
+              'Everything in Advanced',
+              '2-hour critical incident response SLA',
+            ],
+            isCustom: false,
+            order: 3,
+            trackId: 't1',
+          },
+        ],
+      },
+    ]);
+    const service = new PortalSyncService({
+      track: { findMany: trackFindMany },
+    } as never);
+    const out = await service.plans();
+    expect(out.tracks).toHaveLength(1);
+    expect(out.tracks[0].plans[0]).toMatchObject({
+      name: 'Elite',
+      track: 'Digital Systems',
+      order: 3,
+    });
+    const arg = (trackFindMany.mock.calls as unknown[][])[0][0] as {
+      orderBy: unknown;
+      select: { plans: { where: unknown; orderBy: unknown } };
+    };
+    expect(arg.orderBy).toEqual({ order: 'asc' });
+    expect(arg.select.plans.where).toEqual({ isActive: true });
+    expect(arg.select.plans.orderBy).toEqual({ order: 'asc' });
+    const text = JSON.stringify(out);
+    for (const word of ['paystack', 'Paystack'])
+      expect(text).not.toContain(word);
   });
 
   it('exposes no credentials or payment references', async () => {
