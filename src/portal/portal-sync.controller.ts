@@ -25,6 +25,11 @@ export class PortalSyncController {
     return this.sync.search((q ?? '').slice(0, 100));
   }
 
+  @Get('plans')
+  plans() {
+    return this.sync.plans();
+  }
+
   @Get('companies/:id')
   one(@Param('id', ParseUUIDPipe) id: string) {
     return this.sync.one(id);

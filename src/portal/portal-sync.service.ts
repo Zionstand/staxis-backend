@@ -2,6 +2,22 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { notDeleted } from 'src/utils/prismaFilters';
 
+// A plan as the portal sees it. trackId and order let the portal find the next tier up;
+// features and forLabel are the text Staxis itself shows, so the two never disagree.
+export interface SyncPlan {
+  id: string;
+  name: string;
+  price: number;
+  setupFee: number | null;
+  responseTime: string;
+  forLabel: string;
+  features: string[];
+  isCustom: boolean;
+  order: number;
+  trackId: string;
+  track: string;
+}
+
 export interface SyncCompany {
   id: string;
   name: string;
@@ -12,13 +28,7 @@ export interface SyncCompany {
   nextBilling: Date | null;
   trialEndsAt: Date | null;
   gracePeriodEndsAt: Date | null;
-  plans: {
-    id: string;
-    name: string;
-    price: number;
-    responseTime: string;
-    track: string;
-  }[];
+  plans: SyncPlan[];
   contacts: { email: string; name: string }[];
 }
 
@@ -52,6 +62,12 @@ export class PortalSyncService {
             name: true,
             price: true,
             responseTime: true,
+            setupFee: true,
+            forLabel: true,
+            features: true,
+            isCustom: true,
+            order: true,
+            trackId: true,
             track: { select: { label: true, title: true } },
           },
         })
@@ -76,7 +92,13 @@ export class PortalSyncService {
                 id: p.id,
                 name: p.name,
                 price: p.price,
+                setupFee: p.setupFee,
                 responseTime: p.responseTime,
+                forLabel: p.forLabel,
+                features: p.features,
+                isCustom: p.isCustom,
+                order: p.order,
+                trackId: p.trackId,
                 track: p.track.title,
               },
             ]
@@ -141,5 +163,43 @@ export class PortalSyncService {
     if (!row) throw new NotFoundException('Company not found');
     const [company] = await this.shape([row]);
     return { company };
+  }
+
+  // Every plan a client could be offered: active plans, grouped by track in display order.
+  async plans(): Promise<{
+    tracks: { id: string; title: string; label: string; plans: SyncPlan[] }[];
+  }> {
+    const tracks = await this.prisma.track.findMany({
+      orderBy: { order: 'asc' },
+      select: {
+        id: true,
+        title: true,
+        label: true,
+        plans: {
+          where: { isActive: true },
+          orderBy: { order: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            price: true,
+            setupFee: true,
+            responseTime: true,
+            forLabel: true,
+            features: true,
+            isCustom: true,
+            order: true,
+            trackId: true,
+          },
+        },
+      },
+    });
+    return {
+      tracks: tracks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        label: t.label,
+        plans: t.plans.map((p) => ({ ...p, track: t.title })),
+      })),
+    };
   }
 }
