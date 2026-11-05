@@ -15,6 +15,7 @@ import { SolutionModule } from './solution/solution.module';
 import { MailModule } from './mail/mail.module';
 import { BroadcastModule } from './broadcast/broadcast.module';
 import { HolidayModule } from './holiday/holiday.module';
+import { DataRightsModule } from './data-rights/data-rights.module';
 import { CareersModule } from './careers/careers.module';
 import { BlogModule } from './blog/blog.module';
 import { AuditModule } from './audit/audit.module';
@@ -45,6 +46,7 @@ import { PortalModule } from './portal/portal.module';
     SolutionModule,
     BroadcastModule,
     HolidayModule,
+    DataRightsModule,
     BlogModule,
     CareersModule,
     AuditModule,

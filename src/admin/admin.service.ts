@@ -878,7 +878,7 @@ export class AdminService {
     // Soft-delete the user account
     await this.prisma.user.update({
       where: { id: target.user.id },
-      data: { isDeleted: true, refreshToken: null },
+      data: { isDeleted: true, deletedAt: new Date(), refreshToken: null },
     });
 
     return {

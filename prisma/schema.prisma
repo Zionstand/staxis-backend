@@ -50,6 +50,10 @@ model User {
   googleId            String?  @unique
   image               String?
   isDeleted           Boolean @default(false)
+  // When the account was closed (soft-deleted), and when its personal details were erased.
+  // Retention: details are erased 12 months after closure (see data-rights).
+  deletedAt           DateTime?
+  erasedAt            DateTime?
   onboardingCompleted Boolean @default(false)
 
   // Opt-out for lifecycle/re-engagement drip emails (not transactional mail)
@@ -1077,4 +1081,38 @@ enum NotificationType {
 enum RecipientType {
   USER
   ADMIN
+}
+
+// A person's request about their own data (access, erasure...), logged with its deadline so
+// none is lost. No relation to User on purpose: the log outlives an erased account.
+enum DataRequestType {
+  ACCESS
+  ERASURE
+  CORRECTION
+  OBJECTION
+  PORTABILITY
+  OTHER
+}
+
+enum DataRequestStatus {
+  OPEN
+  COMPLETED
+  REFUSED
+}
+
+model DataRequest {
+  id             String            @id @default(uuid())
+  type           DataRequestType
+  requesterEmail String
+  userId         String?
+  status         DataRequestStatus @default(OPEN)
+  note           String?           @db.Text
+  receivedAt     DateTime          @default(now())
+  dueAt          DateTime
+  completedAt    DateTime?
+  handledById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([status, dueAt])
 }
