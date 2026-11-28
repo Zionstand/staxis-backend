@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isWindowTick } from 'src/utils/background-window';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
@@ -366,6 +367,7 @@ export class SchedulerService {
    */
   @Cron(CronExpression.EVERY_30_MINUTES)
   async reconcileOnDemandPayments() {
+    if (!isWindowTick()) return;
     try {
       const reconciled = await this.doReconcile();
       if (reconciled > 0) {

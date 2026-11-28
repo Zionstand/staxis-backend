@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isWindowTick } from 'src/utils/background-window';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'node:crypto';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -37,6 +38,7 @@ export class AuthRateLimitService {
 
   @Cron('0 */15 * * * *')
   async removeExpiredBuckets() {
+    if (!isWindowTick()) return;
     await this.prisma.$executeRaw`
       DELETE FROM "AuthRateLimit" WHERE "expiresAt" < CURRENT_TIMESTAMP - INTERVAL '1 hour'
     `;

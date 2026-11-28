@@ -5,7 +5,10 @@ import { OndemandModule } from 'src/ondemand/ondemand.module';
 import { PAYMENT_RECONCILER } from './payment-reconciler';
 import { PaymentReconciliationService } from './payment-reconciliation.service';
 import { PaystackWebhookService } from './paystack-webhook.service';
-import { PaystackWebhookController } from './paystack-webhook.controller';
+import {
+  PAYMENT_RECOVERY,
+  PaystackWebhookController,
+} from './paystack-webhook.controller';
 import { PaymentAdminController } from './payment-admin.controller';
 import { PaymentAdminService } from './payment-admin.service';
 import { PaymentReconciliationScheduler } from './payment-reconciliation.scheduler';
@@ -19,6 +22,7 @@ import { PaymentReconciliationScheduler } from './payment-reconciliation.schedul
     PaystackWebhookService,
     PaymentAdminService,
     PaymentReconciliationScheduler,
+    { provide: PAYMENT_RECOVERY, useExisting: PaymentReconciliationScheduler },
   ],
 })
 export class PaymentReconciliationModule {}
