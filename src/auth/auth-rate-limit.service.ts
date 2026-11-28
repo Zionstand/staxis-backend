@@ -36,9 +36,10 @@ export class AuthRateLimitService {
     return { allowed: bucket.count <= limit, retryAfter: bucket.retryAfter };
   }
 
-  @Cron('0 */15 * * * *')
+  // Fires every minute but works every 15 (or on the window clock, see utils/background-window.ts).
+  @Cron('0 * * * * *')
   async removeExpiredBuckets() {
-    if (!isWindowTick()) return;
+    if (!isWindowTick(new Date(), undefined, 15)) return;
     await this.prisma.$executeRaw`
       DELETE FROM "AuthRateLimit" WHERE "expiresAt" < CURRENT_TIMESTAMP - INTERVAL '1 hour'
     `;

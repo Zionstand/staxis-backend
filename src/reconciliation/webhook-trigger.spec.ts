@@ -77,7 +77,7 @@ describe('the minute cron only works on the window clock', () => {
   });
 
   it('works on the boundary', async () => {
-    jest.useFakeTimers().setSystemTime(Date.UTC(2026, 10, 28, 10, 30, 0));
+    jest.useFakeTimers().setSystemTime(Date.UTC(2026, 10, 28, 10, 20, 0));
     const { s, run } = make();
     await s.tick();
     expect(run).toHaveBeenCalledTimes(1);

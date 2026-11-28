@@ -365,9 +365,10 @@ export class SchedulerService {
    * out references already recorded, and matches the remainder against stale
    * PENDING_PAYMENT orders or INVOICED requests by customer email + amount.
    */
-  @Cron(CronExpression.EVERY_30_MINUTES)
+  // Fires every minute but works every 30 (or on the window clock, see utils/background-window.ts).
+  @Cron(CronExpression.EVERY_MINUTE)
   async reconcileOnDemandPayments() {
-    if (!isWindowTick()) return;
+    if (!isWindowTick(new Date(), undefined, 30)) return;
     try {
       const reconciled = await this.doReconcile();
       if (reconciled > 0) {
