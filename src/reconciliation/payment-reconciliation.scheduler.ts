@@ -4,6 +4,7 @@ import { PaymentService } from 'src/payment/payment.service';
 import { OndemandService } from 'src/ondemand/ondemand.service';
 import { PaystackWebhookService } from './paystack-webhook.service';
 import { PaymentReconciliationService } from './payment-reconciliation.service';
+import { isWindowTick } from 'src/utils/background-window';
 
 @Injectable()
 export class PaymentReconciliationScheduler {
@@ -16,7 +17,15 @@ export class PaymentReconciliationScheduler {
     private readonly reconciliation: PaymentReconciliationService,
   ) {}
 
+  // Fires every minute in-process but only queries the database on the shared window clock
+  // (see utils/background-window.ts). A webhook runs it straight away, so a payment is settled
+  // when Paystack tells us, not at the next window.
   @Cron(CronExpression.EVERY_MINUTE)
+  async tick() {
+    if (!isWindowTick()) return;
+    await this.run();
+  }
+
   async run() {
     if (this.running) return;
     this.running = true;
