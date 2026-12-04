@@ -34,6 +34,15 @@ export interface SyncCompany {
 
 // What the portal may read about a company: who they are, which plans they chose and where the
 // subscription stands. No passwords, tokens, payment references or ticket content.
+// A Staxis admin as the portal's Team page sees them: enough to offer an invitation, nothing
+// that signs anyone in.
+export interface SyncStaff {
+  id: string;
+  email: string;
+  name: string;
+  position: string;
+}
+
 @Injectable()
 export class PortalSyncService {
   constructor(private prisma: PrismaService) {}
@@ -163,6 +172,29 @@ export class PortalSyncService {
     if (!row) throw new NotFoundException('Company not found');
     const [company] = await this.shape([row]);
     return { company };
+  }
+
+  // The people who hold an admin position here, so the portal can offer to invite them. No
+  // passwords or tokens, and nobody who has been deleted.
+  async staff(): Promise<{ staff: SyncStaff[] }> {
+    const rows = await this.prisma.admin.findMany({
+      where: { user: { ...notDeleted() } },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+      select: {
+        id: true,
+        position: true,
+        user: { select: { email: true, firstName: true, lastName: true } },
+      },
+    });
+    return {
+      staff: rows.map((a) => ({
+        id: a.id,
+        email: a.user.email.toLowerCase(),
+        name: `${a.user.firstName} ${a.user.lastName}`.trim(),
+        position: a.position,
+      })),
+    };
   }
 
   // Every plan a client could be offered: active plans, grouped by track in display order.

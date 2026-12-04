@@ -30,6 +30,11 @@ export class PortalSyncController {
     return this.sync.plans();
   }
 
+  @Get('staff')
+  staff() {
+    return this.sync.staff();
+  }
+
   @Get('companies/:id')
   one(@Param('id', ParseUUIDPipe) id: string) {
     return this.sync.one(id);
