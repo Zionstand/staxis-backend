@@ -200,3 +200,24 @@ describe('PortalSyncService', () => {
     }
   });
 });
+
+describe('PortalSyncService.staff', () => {
+  it('lists admins with a lower-cased email, a name and a position, and skips deleted users', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'a1',
+        position: 'SUPER_ADMIN',
+        user: { email: 'David@Zionstand.com', firstName: 'David', lastName: 'Z' },
+      },
+    ]);
+    const service = new PortalSyncService({ admin: { findMany } } as never);
+    const { staff } = await service.staff();
+    expect(staff).toEqual([
+      { id: 'a1', email: 'david@zionstand.com', name: 'David Z', position: 'SUPER_ADMIN' },
+    ]);
+    const arg = (findMany.mock.calls as unknown[][])[0][0] as { where: unknown; select: unknown };
+    expect(JSON.stringify(arg.where)).toContain('"isDeleted":{"not":true}');
+    // Nothing that could sign anyone in is ever selected.
+    expect(JSON.stringify(arg.select)).not.toMatch(/password|token|secret/i);
+  });
+});
