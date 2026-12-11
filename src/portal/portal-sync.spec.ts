@@ -63,6 +63,7 @@ describe('PortalSyncService', () => {
     nextBilling: new Date('2027-01-10'),
     trialEndsAt: null,
     gracePeriodEndsAt: null,
+    websiteUrl: 'https://freshyouth.org',
     selectedPlans: ['p1', 'gone'],
     users: [{ email: 'ceo@freshyouth.org', firstName: 'Ada', lastName: 'Obi' }],
   };
@@ -106,6 +107,7 @@ describe('PortalSyncService', () => {
         nextBilling: new Date('2027-01-10'),
         trialEndsAt: null,
         gracePeriodEndsAt: null,
+        websiteUrl: 'https://freshyouth.org',
         plans: [
           {
             id: 'p1',
@@ -136,6 +138,28 @@ describe('PortalSyncService', () => {
     expect(arg.take).toBe(20);
     expect(JSON.stringify(arg.where.OR)).toContain('"contains":"FRESH"');
     expect(JSON.stringify(arg.where.OR)).toContain('"insensitive"');
+  });
+
+  it('lists verified companies first paid within the window, ids only', async () => {
+    const groupBy = jest
+      .fn()
+      .mockResolvedValue([{ companyId: 'c1', _min: { date: new Date() } }]);
+    const service = new PortalSyncService({
+      transaction: { groupBy },
+    } as never);
+    const before = Date.now();
+    expect(await service.firstPaid(7)).toEqual({ ids: ['c1'] });
+    const arg = (groupBy.mock.calls as unknown[][])[0][0] as {
+      where: unknown;
+      having: { date: { _min: { gte: Date } } };
+    };
+    expect(arg.where).toEqual({
+      status: 'Paid',
+      company: { paymentVerified: true },
+    });
+    const since = arg.having.date._min.gte.getTime();
+    expect(before - since).toBeGreaterThanOrEqual(7 * 86_400_000 - 1000);
+    expect(before - since).toBeLessThanOrEqual(7 * 86_400_000 + 1000);
   });
 
   it('returns one company, or 404', async () => {

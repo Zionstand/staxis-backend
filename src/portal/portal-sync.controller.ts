@@ -35,6 +35,15 @@ export class PortalSyncController {
     return this.sync.staff();
   }
 
+  // ?days=1..31 (default 7): companies first paid in that window.
+  @Get('first-paid')
+  firstPaid(@Query('days') days?: string) {
+    const n = Number.parseInt(days ?? '', 10);
+    return this.sync.firstPaid(
+      Number.isFinite(n) ? Math.min(Math.max(n, 1), 31) : 7,
+    );
+  }
+
   @Get('companies/:id')
   one(@Param('id', ParseUUIDPipe) id: string) {
     return this.sync.one(id);

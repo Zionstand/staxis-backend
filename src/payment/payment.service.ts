@@ -18,6 +18,7 @@ import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
 import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
+import { PORTAL_EVENTS } from 'src/portal/portal-events';
 import {
   NotificationType,
   RecipientType,
@@ -2071,6 +2072,8 @@ export class PaymentService {
 
     let updatedUser: Record<string, unknown> | undefined;
     let settlementReview: SettlementReview | null = null;
+    // True when this payment is the one that first verifies the company (read under its row lock).
+    let firstPayment = false as boolean;
     let invoiceNumber = 0;
     const paidAt = new Date();
     try {
@@ -2099,6 +2102,7 @@ export class PaymentService {
         });
         if (!currentCompany) throw new NotFoundException('Company not found');
         company = currentCompany;
+        firstPayment = !currentCompany.paymentVerified;
         if (dto.mode === 'merge') {
           effectivePlanIds = await this.mergePlanSelection(
             currentCompany.selectedPlans,
@@ -2473,6 +2477,11 @@ export class PaymentService {
           nextBilling,
         },
       });
+      // Lets the portal create this company's client. After commit, so a rolled-back payment
+      // never reaches it; the portal re-checks paymentVerified itself.
+      if (firstPayment) {
+        this.eventEmitter.emit(PORTAL_EVENTS.COMPANY_PAID, { companyId });
+      }
     }
 
     // 8. Invoice and receipt delivery are durably recorded inside settlement.
