@@ -16,6 +16,7 @@ import { MailService } from 'src/mail/mail.service';
 import { InvoiceService } from 'src/invoice/invoice.service';
 import { PaymentConfirmationEmail } from 'emails/payment-confirmation-email';
 import { AdminPaymentNotificationEmail } from 'emails/admin-payment-notification-email';
+import { BankTransferProformaEmail } from 'emails/bank-transfer-proforma-email';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification.events';
 import { PORTAL_EVENTS } from 'src/portal/portal-events';
@@ -46,6 +47,19 @@ import {
   sameCheckoutPurchase,
   SettlementReview,
 } from 'src/payment/payment-snapshot.util';
+import {
+  AWAITING_TRANSFER,
+  bankTransferDetails,
+  BankTransferRecord,
+  CANCELLED_TRANSFER,
+  readBankTransfer,
+  SETTLEABLE_STATUSES,
+  toKobo,
+  TRANSFER_DUE_DAYS,
+  TRANSFER_REFERENCE_PREFIX,
+  transferCode,
+} from 'src/payment/bank-transfer.util';
+import { RequestBankTransferDto } from 'src/payment/dto/bank-transfer.dto';
 
 type SubscriptionReceiptPayload = {
   companyId: string;
@@ -65,6 +79,14 @@ type SubscriptionReceiptPayload = {
   nextBilling: string | null;
   requiresReview: boolean;
 };
+
+/** Company and plan names are client-typed; escape them in admin HTML. */
+const escapeAdminHtml = (value: string) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 @Injectable()
 export class PaymentService {
@@ -680,9 +702,16 @@ export class PaymentService {
       .digest('hex');
   }
 
-  async initializePayment(userId: string, dto: InitializePaymentDto) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+  /**
+   * Server pricing for a subscription purchase. The single source for both the
+   * card checkout and the bank-transfer proforma, so the two can never quote
+   * different totals for the same selection.
+   */
+  private async priceSubscription(dto: {
+    selectedPlans: string[];
+    billingCycle: 'monthly' | 'quarterly' | 'annually';
+    bundleId?: string;
+  }) {
     const plans = await this.prisma.plan.findMany({
       where: { id: { in: dto.selectedPlans }, isActive: true, isCustom: false },
       include: { track: { select: { title: true } } },
@@ -695,7 +724,6 @@ export class PaymentService {
     ) {
       throw new BadRequestException('Select one available plan per track');
     }
-    const mode = dto.mode ?? 'replace';
     const catalogueMonthlySubtotal = plans.reduce((sum, p) => sum + p.price, 0);
     let monthlySubtotal = catalogueMonthlySubtotal;
     let selectedBundle: { bundlePrice: number } | undefined;
@@ -739,6 +767,30 @@ export class PaymentService {
         'Selected plans cannot be purchased online',
       );
     }
+    return {
+      plans,
+      selectedBundle,
+      pricing,
+      cataloguePeriodSubtotal,
+      bundleDiscount,
+      discountAmount,
+      amount,
+    };
+  }
+
+  async initializePayment(userId: string, dto: InitializePaymentDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
+    const mode = dto.mode ?? 'replace';
+    const {
+      plans,
+      selectedBundle,
+      pricing,
+      cataloguePeriodSubtotal,
+      bundleDiscount,
+      discountAmount,
+      amount,
+    } = await this.priceSubscription(dto);
     const eligibleRecurring =
       dto.billingCycle === 'monthly' &&
       plans.length === 1 &&
@@ -1144,6 +1196,425 @@ export class PaymentService {
       status: 'Resolved',
       checkoutSnapshot: resolved,
     });
+  }
+
+  // ── Bank transfer ─────────────────────────────────────────────────────────
+
+  /** What a client sees about one of their transfer requests. */
+  private publicTransfer(transaction: Transaction) {
+    const snapshot = readCheckoutSnapshot(transaction.checkoutSnapshot);
+    const transfer = readBankTransfer(transaction.checkoutSnapshot);
+    if (!snapshot || !transfer) return null;
+    return {
+      reference: transaction.paystackRef,
+      code: transfer.code,
+      status: transaction.status,
+      amount: snapshot.amount,
+      subtotal: snapshot.subtotal,
+      discountAmount: snapshot.discountAmount,
+      billingCycle: snapshot.billingCycle,
+      lineItems: snapshot.lineItems,
+      requestedAt: snapshot.createdAt,
+      dueAt: transfer.dueAt,
+      bank: bankTransferDetails(),
+    };
+  }
+
+  /** Whether this deployment can take transfers; the UI hides the option if not. */
+  bankTransferAvailability() {
+    return { available: !!bankTransferDetails() };
+  }
+
+  /**
+   * Price the selection exactly as a card checkout would, then park it as a
+   * transfer request and send the client a proforma invoice.
+   */
+  async requestBankTransfer(userId: string, dto: RequestBankTransferDto) {
+    const bank = bankTransferDetails();
+    if (!bank) {
+      throw new ServiceUnavailableException(
+        'Bank transfer is not available right now. Please pay by card or contact support.',
+      );
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { company: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    if (!user.companyId || !user.company) {
+      throw new BadRequestException(
+        'Add your organisation details before requesting an invoice',
+      );
+    }
+    const {
+      plans,
+      pricing,
+      cataloguePeriodSubtotal,
+      bundleDiscount,
+      discountAmount,
+      amount,
+    } = await this.priceSubscription(dto);
+
+    // Asking twice for the same thing returns the open request, not a second
+    // invoice the client might pay as well.
+    const open = await this.prisma.transaction.findMany({
+      where: {
+        companyId: user.companyId,
+        status: AWAITING_TRANSFER,
+        checkoutSnapshot: { path: ['ownerUserId'], equals: userId },
+      },
+      orderBy: { date: 'desc' },
+      take: 20,
+    });
+    const duplicate = open.find((row) => {
+      const saved = readCheckoutSnapshot(row.checkoutSnapshot);
+      return (
+        !!saved &&
+        saved.billingCycle === dto.billingCycle &&
+        saved.bundleId === dto.bundleId &&
+        toKobo(saved.amount) === toKobo(amount) &&
+        JSON.stringify(saved.selectedPlans) ===
+          JSON.stringify(dto.selectedPlans)
+      );
+    });
+    if (duplicate) return { ...this.publicTransfer(duplicate), reused: true };
+
+    const reference = `${TRANSFER_REFERENCE_PREFIX}${randomUUID()}`;
+    const code = transferCode(reference);
+    const createdAt = new Date();
+    const dueAt = new Date(
+      createdAt.getTime() + TRANSFER_DUE_DAYS * 24 * 60 * 60 * 1000,
+    );
+    // The same signed checkout shape as a card payment, so settlement checks
+    // the selection, total and owner with the same code.
+    const checkout = {
+      kind: 'staxis-mobile-subscription',
+      reference,
+      userId,
+      selectedPlans: dto.selectedPlans,
+      billingCycle: dto.billingCycle,
+      amount,
+      discountAmount,
+      mode: 'replace',
+      ...(dto.bundleId ? { bundleId: dto.bundleId } : {}),
+      autoRenew: false,
+    };
+    const lineItems = dto.selectedPlans.map((planId) => {
+      const plan = plans.find((item) => item.id === planId)!;
+      return {
+        planId,
+        name: plan.name,
+        trackTitle: plan.track?.title ?? '',
+        monthlyAmount: plan.price,
+        periodAmount: computePeriodAmount(plan.price, dto.billingCycle)
+          .periodSubtotal,
+      };
+    });
+    const bankTransfer: BankTransferRecord = {
+      code,
+      dueAt: dueAt.toISOString(),
+      checkout,
+      signature: this.signCheckout(checkout),
+    };
+    const snapshot: CheckoutSnapshot & { bankTransfer: BankTransferRecord } = {
+      version: 1,
+      ownerUserId: userId,
+      createdAt: createdAt.toISOString(),
+      authorizationUrl: '',
+      reference,
+      amount,
+      discountAmount,
+      subtotal: cataloguePeriodSubtotal,
+      bundleDiscount,
+      cycleDiscount: pricing.discountAmount,
+      lineItems,
+      billingCycle: dto.billingCycle,
+      selectedPlans: dto.selectedPlans,
+      mode: 'replace',
+      ...(dto.bundleId ? { bundleId: dto.bundleId } : {}),
+      autoRenew: false,
+      payerEmail: user.email,
+      bankTransfer,
+    };
+    const cycleLabel =
+      dto.billingCycle === 'annually'
+        ? 'Annual'
+        : dto.billingCycle === 'quarterly'
+          ? 'Quarterly'
+          : 'Monthly';
+    const transaction = await this.prisma.transaction.create({
+      data: {
+        companyId: user.companyId,
+        paystackRef: reference,
+        amount,
+        // Keep the "Subscription" suffix: billing rules use it to tell
+        // subscription receipts from on-demand ones.
+        description: `${lineItems.map((item) => item.name).join(' + ')} — ${cycleLabel} Subscription`,
+        status: AWAITING_TRANSFER,
+        type: dto.billingCycle === 'monthly' ? 'subscription' : 'one_time',
+        checkoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        date: createdAt,
+      },
+    });
+
+    // Emails are best effort: the request and its PDF stay available in Billing.
+    try {
+      const pdf = await this.invoiceService.generateProformaPdf({
+        code,
+        reference,
+        companyName: user.company.name,
+        companyAddress: user.company.address,
+        companyEmail: user.email,
+        lines: lineItems.map((item) => ({
+          name: item.name,
+          amount: item.periodAmount,
+        })),
+        subtotal: cataloguePeriodSubtotal,
+        discount: discountAmount,
+        total: amount,
+        billingCycle: dto.billingCycle,
+        issuedAt: createdAt,
+        dueAt,
+        bank,
+      });
+      await this.mail.sendMail({
+        toEmail: user.email,
+        toName: user.firstName,
+        subject: `Proforma invoice ${code} | Staxis`,
+        html: BankTransferProformaEmail({
+          firstName: user.firstName,
+          code,
+          lines: lineItems.map((item) => ({
+            name: item.name,
+            amount: item.periodAmount,
+          })),
+          total: amount,
+          billingCycle: cycleLabel.toLowerCase(),
+          dueAt,
+          ...bank,
+        }),
+        attachment: {
+          filename: `Proforma-${code}.pdf`,
+          base64Content: pdf.toString('base64'),
+        },
+      });
+      await this.mail.sendAdminMail({
+        subject: `Bank transfer requested | ${user.company.name} (${code})`,
+        html: `<p>${escapeAdminHtml(user.company.name)} asked to pay ₦${amount.toLocaleString('en-NG')} by bank transfer for ${escapeAdminHtml(lineItems.map((item) => item.name).join(', '))} (${cycleLabel}).</p><p>Narration code: <strong>${code}</strong>. When the money arrives, confirm it in Admin, Payments.</p>`,
+      });
+    } catch (error) {
+      console.error('Proforma email delivery failed:', error);
+    }
+    return { ...this.publicTransfer(transaction), reused: false };
+  }
+
+  async getBankTransfers(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true },
+    });
+    if (!user?.companyId) return { transfers: [] };
+    const rows = await this.prisma.transaction.findMany({
+      where: {
+        companyId: user.companyId,
+        status: AWAITING_TRANSFER,
+        checkoutSnapshot: { path: ['ownerUserId'], equals: userId },
+      },
+      orderBy: { date: 'desc' },
+      take: 20,
+    });
+    return {
+      transfers: rows
+        .map((row) => this.publicTransfer(row))
+        .filter((row) => row !== null),
+    };
+  }
+
+  private async ownedTransfer(userId: string, reference: string) {
+    if (!reference.startsWith(TRANSFER_REFERENCE_PREFIX))
+      throw new NotFoundException('Invoice not found');
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { paystackRef: reference },
+      include: { company: true },
+    });
+    const snapshot = readCheckoutSnapshot(transaction?.checkoutSnapshot);
+    const transfer = readBankTransfer(transaction?.checkoutSnapshot);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { companyId: true, email: true },
+    });
+    if (
+      !transaction ||
+      !snapshot ||
+      !transfer ||
+      snapshot.ownerUserId !== userId ||
+      transaction.companyId !== user?.companyId
+    ) {
+      throw new NotFoundException('Invoice not found');
+    }
+    return { transaction, snapshot, transfer };
+  }
+
+  async getProformaPdf(userId: string, reference: string) {
+    const { transaction, snapshot, transfer } = await this.ownedTransfer(
+      userId,
+      reference,
+    );
+    if (transaction.status !== AWAITING_TRANSFER)
+      throw new ConflictException('This invoice is no longer awaiting payment');
+    const bank = bankTransferDetails();
+    if (!bank)
+      throw new ServiceUnavailableException(
+        'Bank transfer is not available right now',
+      );
+    const pdf = await this.invoiceService.generateProformaPdf({
+      code: transfer.code,
+      reference,
+      companyName: transaction.company.name,
+      companyAddress: transaction.company.address,
+      companyEmail: snapshot.payerEmail ?? '',
+      lines: snapshot.lineItems.map((item) => ({
+        name: item.name,
+        amount: item.periodAmount,
+      })),
+      subtotal: snapshot.subtotal,
+      discount: snapshot.discountAmount,
+      total: snapshot.amount,
+      billingCycle: snapshot.billingCycle,
+      issuedAt: new Date(snapshot.createdAt),
+      dueAt: new Date(transfer.dueAt),
+      bank,
+    });
+    return { filename: `Proforma-${transfer.code}.pdf`, pdf };
+  }
+
+  /** A client withdraws their own request, e.g. to pay by card instead. */
+  async cancelOwnBankTransfer(userId: string, reference: string) {
+    const { transaction } = await this.ownedTransfer(userId, reference);
+    return this.closeTransfer(transaction, userId, 'Cancelled by client');
+  }
+
+  /** Staff close a request that will not be paid. */
+  async cancelBankTransfer(actorId: string, reference: string, note?: string) {
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { paystackRef: reference },
+    });
+    if (!transaction || !readBankTransfer(transaction.checkoutSnapshot))
+      throw new NotFoundException('Transfer request not found');
+    const result = await this.closeTransfer(
+      transaction,
+      actorId,
+      note || 'Cancelled by staff',
+    );
+    await this.prisma.paymentReviewAction.create({
+      data: {
+        reference,
+        actorId,
+        action: 'CANCEL_TRANSFER',
+        note: note || null,
+        result: 'CANCELLED',
+      },
+    });
+    return result;
+  }
+
+  private async closeTransfer(
+    transaction: Transaction,
+    actorId: string,
+    note: string,
+  ) {
+    const snapshot = transaction.checkoutSnapshot as Record<string, unknown>;
+    const transfer = readBankTransfer(snapshot)!;
+    const closed = await this.prisma.transaction.updateMany({
+      where: { id: transaction.id, status: AWAITING_TRANSFER },
+      data: {
+        status: CANCELLED_TRANSFER,
+        checkoutSnapshot: {
+          ...snapshot,
+          bankTransfer: {
+            ...transfer,
+            cancelledAt: new Date().toISOString(),
+            cancelledBy: actorId,
+            cancelNote: note,
+          },
+        } as Prisma.InputJsonValue,
+      },
+    });
+    if (closed.count !== 1)
+      throw new ConflictException('This invoice is no longer awaiting payment');
+    return { message: 'Invoice cancelled' };
+  }
+
+  /**
+   * Staff confirm the transfer arrived. The amount must match to the kobo.
+   * Settlement then runs exactly as for a verified card payment: same plan
+   * activation, numbered invoice, receipt email and portal provisioning.
+   */
+  async confirmBankTransfer(
+    actorId: string,
+    reference: string,
+    amountReceived: number,
+    note: string,
+  ) {
+    if (!reference.startsWith(TRANSFER_REFERENCE_PREFIX))
+      throw new NotFoundException('Transfer request not found');
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { paystackRef: reference },
+    });
+    const snapshot = readCheckoutSnapshot(transaction?.checkoutSnapshot);
+    const transfer = readBankTransfer(transaction?.checkoutSnapshot);
+    if (!transaction || !snapshot || !transfer)
+      throw new NotFoundException('Transfer request not found');
+    if (transaction.status !== AWAITING_TRANSFER)
+      throw new ConflictException(
+        `This transfer is ${transaction.status}, not awaiting payment`,
+      );
+    if (toKobo(amountReceived) !== toKobo(snapshot.amount)) {
+      throw new BadRequestException(
+        `Amount received (₦${amountReceived.toLocaleString('en-NG')}) does not match the invoice total (₦${snapshot.amount.toLocaleString('en-NG')}). Contact the client before confirming.`,
+      );
+    }
+    const audit = await this.prisma.paymentReviewAction.create({
+      data: {
+        reference,
+        actorId,
+        action: 'CONFIRM_TRANSFER',
+        note,
+        result: 'REQUESTED',
+      },
+    });
+    const evidence: PaystackTransaction = {
+      status: 'success',
+      reference,
+      amount: toKobo(snapshot.amount),
+      currency: 'NGN',
+      created_at: snapshot.createdAt,
+      paid_at: new Date().toISOString(),
+      customer: { email: snapshot.payerEmail },
+      metadata: { checkout: transfer.checkout, signature: transfer.signature },
+    };
+    try {
+      const outcome = await this.verifyBoundPayment(
+        snapshot.ownerUserId,
+        this.snapshotDto(reference, snapshot),
+        true,
+        evidence,
+      );
+      await this.prisma.paymentReviewAction.update({
+        where: { id: audit.id },
+        data: {
+          result:
+            isRecord(outcome) && outcome.requiresReview ? 'REVIEW' : 'SETTLED',
+        },
+      });
+      return outcome;
+    } catch (error) {
+      await this.prisma.paymentReviewAction.update({
+        where: { id: audit.id },
+        data: { result: 'FAILED' },
+      });
+      throw error;
+    }
   }
 
   private snapshotDto(
@@ -1805,8 +2276,14 @@ export class PaymentService {
     userId: string,
     dto: VerifyPaymentDto,
     trustedWorker = false,
+    transferEvidence?: PaystackTransaction,
   ) {
-    const txData = await verifyPaystack(dto.reference);
+    // A bank transfer has no provider record to look up. Staff confirmation
+    // supplies server-built evidence that goes through every check below.
+    const txData = transferEvidence ?? (await verifyPaystack(dto.reference));
+    const settleableStatuses: string[] = transferEvidence
+      ? [...SETTLEABLE_STATUSES, AWAITING_TRANSFER]
+      : [...SETTLEABLE_STATUSES];
 
     if (txData.status !== 'success') {
       if (['failed', 'abandoned'].includes(txData.status)) {
@@ -1866,12 +2343,7 @@ export class PaymentService {
           requiresReview: !!review,
         };
       }
-      if (
-        !['Pending', 'Hidden', 'Resolved', 'Failed', 'Replaced'].includes(
-          existing.status,
-        ) ||
-        !savedCheckout
-      ) {
+      if (!settleableStatuses.includes(existing.status) || !savedCheckout) {
         throw new BadRequestException('Payment cannot be settled');
       }
     }
@@ -2174,9 +2646,7 @@ export class PaymentService {
             where: {
               id: existing.id,
               companyId,
-              status: {
-                in: ['Pending', 'Hidden', 'Resolved', 'Failed', 'Replaced'],
-              },
+              status: { in: settleableStatuses },
             },
             data: { ...settledTransaction, date: new Date() },
           });
@@ -2372,7 +2842,10 @@ export class PaymentService {
             nextBilling,
             gracePeriodEndsAt: null,
             subscriptionType: cycle,
-            paystackCustomerCode: txData.customer?.customer_code ?? null,
+            // A transfer has no Paystack customer; keep any earlier card binding.
+            paystackCustomerCode: transferEvidence
+              ? company.paystackCustomerCode
+              : (txData.customer?.customer_code ?? null),
             // Only the authenticated invoice association can establish the new binding.
             paystackSubCode: null,
             selectedPlans: effectivePlanIds,

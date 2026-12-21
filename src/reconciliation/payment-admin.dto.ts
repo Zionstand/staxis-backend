@@ -20,6 +20,8 @@ export class PaymentLedgerQuery {
     'Resolved',
     'Hidden',
     'Review',
+    'AwaitingTransfer',
+    'Cancelled',
   ])
   status?: string;
   @IsOptional()
