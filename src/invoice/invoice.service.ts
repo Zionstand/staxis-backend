@@ -1,3 +1,4 @@
+import { servicePeriodStart } from 'src/utils/billing-cycle';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import PDFDocument from 'pdfkit';
@@ -203,7 +204,7 @@ export class InvoiceService {
           'Service Period:',
           data.requiresReview
             ? 'Not activated: under review'
-            : `${data.paidAt.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling?.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' }) ?? 'Not assigned'}`,
+            : `${servicePeriodStart(data.paidAt, data.nextBilling, data.billingCycle).toLocaleDateString('en-NG', { month: 'short', year: 'numeric' })} – ${data.nextBilling?.toLocaleDateString('en-NG', { month: 'short', year: 'numeric' }) ?? 'Not assigned'}`,
         ],
         ['Reference:', data.paystackRef],
       ];

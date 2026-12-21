@@ -1472,6 +1472,92 @@ describe('subscription payment trust boundaries', () => {
     );
   });
 
+  const day = 24 * 60 * 60 * 1000;
+
+  it('keeps the remaining days when the same plans are renewed early', async () => {
+    const { checkout } = await initializedAttempt();
+    const nextBilling = new Date(Date.now() + 10 * day);
+    database.company.findUnique.mockResolvedValue({
+      id: 'c1',
+      name: 'Test Company',
+      status: 'ACTIVE',
+      paymentVerified: true,
+      selectedPlans: ['p1'],
+      nextBilling,
+    });
+    await service.verifyPayment('u1', checkout);
+    const expected = new Date(nextBilling);
+    expected.setDate(expected.getDate() + 30);
+    const withDate = expect.objectContaining({
+      data: expect.objectContaining({ nextBilling: expected }) as unknown,
+    }) as unknown;
+    expect(database.company.update).toHaveBeenCalledWith(withDate);
+    expect(database.invoice.create).toHaveBeenCalledWith(withDate);
+    expect(receiptRows[0].payload).toMatchObject({
+      nextBilling: expected.toISOString(),
+    });
+  });
+
+  it('starts a new period today when the plans change', async () => {
+    const { checkout } = await initializedAttempt();
+    database.company.findUnique.mockResolvedValue({
+      id: 'c1',
+      name: 'Test Company',
+      status: 'ACTIVE',
+      paymentVerified: true,
+      selectedPlans: ['other-plan'],
+      nextBilling: new Date(Date.now() + 200 * day),
+    });
+    await service.verifyPayment('u1', checkout);
+    const [[update]] = database.company.update.mock.calls as Array<
+      [{ data: { nextBilling: Date } }]
+    >;
+    expect(update.data.nextBilling.getTime()).toBeLessThan(
+      Date.now() + 31 * day,
+    );
+  });
+
+  // 10 days is a normal early renewal; 100 is an annual period with time left.
+  it.each([10, 100])(
+    'keeps %i carried-over days on top of an automatic renewal',
+    async (carried) => {
+      const periodStart = new Date();
+      const periodEnd = new Date(periodStart.getTime() + 30 * day);
+      const nextBilling = new Date(periodStart.getTime() + carried * day);
+      const agreement = activeRecurringAgreement({
+        paidThrough: nextBilling,
+        nextPaymentAt: periodStart,
+      });
+      database.billingAgreement.findFirst.mockResolvedValue(agreement);
+      database.billingAgreement.findUnique.mockResolvedValue(agreement);
+      database.company.findUnique.mockResolvedValue({
+        id: 'c1',
+        name: 'Test Company',
+        selectedPlans: ['p1'],
+        nextBilling,
+      });
+      providerEventResponses('renewal-carried', '');
+      await expect(
+        service.reconcileSubscriptionEvent({
+          eventType: 'invoice.update',
+          reference: 'renewal-carried',
+          invoiceCode: 'INV_CARRIED',
+          subscriptionCode: 'SUB_1',
+          customerCode: 'CUS_1',
+          periodStart: periodStart.toISOString(),
+          periodEnd: periodEnd.toISOString(),
+        }),
+      ).resolves.toMatchObject({ requiresReview: false });
+      expect(database.company.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            nextBilling: new Date(periodEnd.getTime() + carried * day),
+          }) as unknown,
+        }),
+      );
+    },
+  );
+
   it('repairs the invoice and receipt for an already-paid renewal without reactivating it', async () => {
     const agreement = activeRecurringAgreement();
     const reference = 'renewal-duplicate';

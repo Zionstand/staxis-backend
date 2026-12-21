@@ -24,7 +24,11 @@ import {
   NotificationType,
   RecipientType,
 } from 'src/notification/enums/notification-type.enum';
-import { computePeriodAmount } from 'src/utils/billing-cycle';
+import {
+  addBillingPeriod,
+  computePeriodAmount,
+  renewalStart,
+} from 'src/utils/billing-cycle';
 import { BillingAgreement, Prisma, Transaction } from 'generated/prisma/client';
 import {
   assertCheckoutUrl,
@@ -2086,10 +2090,16 @@ export class PaymentService {
       const newer = newerPayments.find(
         (payment) => !readSettlementReview(payment.checkoutSnapshot),
       );
-      const previousPaidThrough = currentAgreement.paidThrough;
+      // Days carried over from an early renewal put paidThrough past the
+      // provider's own schedule, so the earlier of the two dates is the period
+      // the provider last billed for.
+      const billedThrough = [
+        currentAgreement.paidThrough,
+        currentAgreement.nextPaymentAt,
+      ].flatMap((date) => (date ? [date.getTime()] : []));
       const outOfOrder =
-        !!previousPaidThrough &&
-        periodEnd.getTime() <= previousPaidThrough.getTime();
+        billedThrough.length > 0 &&
+        periodEnd.getTime() <= Math.min(...billedThrough);
       const lateAfterCancel =
         !!currentAgreement.cancelRequestedAt &&
         periodStart.getTime() >= currentAgreement.cancelRequestedAt.getTime();
@@ -2109,11 +2119,25 @@ export class PaymentService {
             reviewDetectedAt: new Date().toISOString(),
           }
         : null;
-      currentNextBilling =
-        currentCompany.nextBilling &&
-        currentCompany.nextBilling.getTime() > periodEnd.getTime()
-          ? currentCompany.nextBilling
-          : periodEnd;
+      // Keep carried-over days on top of each automatic period, otherwise the
+      // first automatic charge would use them up.
+      const carriedMs =
+        currentCompany.nextBilling && currentAgreement.nextPaymentAt
+          ? Math.max(
+              0,
+              currentCompany.nextBilling.getTime() -
+                Math.max(
+                  periodStart.getTime(),
+                  currentAgreement.nextPaymentAt.getTime(),
+                ),
+            )
+          : 0;
+      currentNextBilling = new Date(
+        Math.max(
+          periodEnd.getTime() + carriedMs,
+          currentCompany.nextBilling?.getTime() ?? 0,
+        ),
+      );
       const recurringSnapshot = {
         ...recurringSnapshotBase,
         ...(appliedReview ?? {}),
@@ -2518,16 +2542,10 @@ export class PaymentService {
     }
     let companyId = user.companyId;
     let company = user.company;
-    // 3. Calculate next billing date based on billing cycle
+    // 3. The next billing date is recomputed under the company row lock below,
+    // where the days left on the current period are known.
     const cycle = dto.billingCycle ?? 'monthly';
-    const nextBilling = new Date();
-    if (cycle === 'quarterly') {
-      nextBilling.setDate(nextBilling.getDate() + 90);
-    } else if (cycle === 'annually') {
-      nextBilling.setFullYear(nextBilling.getFullYear() + 1);
-    } else {
-      nextBilling.setDate(nextBilling.getDate() + 30);
-    }
+    let nextBilling = addBillingPeriod(new Date(), cycle);
 
     // 4. Work out the plan set this payment leaves the company on.
     //
@@ -2613,6 +2631,10 @@ export class PaymentService {
         if (!currentCompany) throw new NotFoundException('Company not found');
         company = currentCompany;
         firstPayment = !currentCompany.paymentVerified;
+        nextBilling = addBillingPeriod(
+          renewalStart(currentCompany, dto.selectedPlans, paidAt),
+          cycle,
+        );
         if (dto.mode === 'merge') {
           effectivePlanIds = await this.mergePlanSelection(
             currentCompany.selectedPlans,
