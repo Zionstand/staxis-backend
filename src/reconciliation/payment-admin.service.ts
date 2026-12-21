@@ -112,7 +112,10 @@ export function ledgerProjection(row: LedgerRow) {
     canResolve:
       !!row.reference && ['Pending', 'Hidden', 'Failed'].includes(row.status),
     transferCode: row.transferCode,
-    canConfirmTransfer: !!row.transferCode && row.status === 'AwaitingTransfer',
+    // An expired invoice stays confirmable: the money may arrive late.
+    canConfirmTransfer:
+      !!row.transferCode &&
+      ['AwaitingTransfer', 'Expired'].includes(row.status),
   };
 }
 

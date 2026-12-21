@@ -22,6 +22,7 @@ export class PaymentLedgerQuery {
     'Review',
     'AwaitingTransfer',
     'Cancelled',
+    'Expired',
   ])
   status?: string;
   @IsOptional()

@@ -282,6 +282,68 @@ describe('subscription bank transfer', () => {
     ).rejects.toThrow('Invoice not found');
   });
 
+  it('settles a late transfer whose invoice already expired', async () => {
+    await request();
+    const row: Record<string, unknown> = {
+      ...savedRow(),
+      status: 'Expired',
+    };
+    database.transaction.findUnique.mockResolvedValue(row);
+    await service.confirmBankTransfer(
+      'admin1',
+      String(row.paystackRef),
+      Number(row.amount),
+      'arrived late',
+    );
+    expect(database.company.update).toHaveBeenCalled();
+  });
+
+  it('issues a new invoice once the matching one is past due', async () => {
+    await request();
+    const row = savedRow();
+    const snapshot = row.checkoutSnapshot as {
+      bankTransfer: Record<string, unknown>;
+    };
+    database.transaction.findMany.mockResolvedValue([
+      {
+        ...row,
+        checkoutSnapshot: {
+          ...snapshot,
+          bankTransfer: {
+            ...snapshot.bankTransfer,
+            dueAt: new Date(Date.now() - 1000).toISOString(),
+          },
+        },
+      },
+    ]);
+    const again = await request();
+    expect(again.reused).toBe(false);
+    expect(database.transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: 'tx1', status: AWAITING_TRANSFER },
+      data: { status: 'Expired' },
+    });
+  });
+
+  it('welcomes only the owner of a first payment made by transfer', async () => {
+    await request();
+    const paid = { ...savedRow(), status: 'Paid' };
+    const answer = (rows: unknown[]) =>
+      database.transaction.findMany.mockImplementation(
+        ({ where }: { where: { status: string } }) =>
+          Promise.resolve(where.status === 'Paid' ? rows : []),
+      );
+    answer([paid]);
+    await expect(service.getBankTransfers('u1')).resolves.toEqual({
+      transfers: [],
+      welcome: { reference: savedRow().paystackRef },
+    });
+    expect((await service.getBankTransfers('u2')).welcome).toBeNull();
+    answer([paid, { ...paid, id: 'older' }]);
+    expect((await service.getBankTransfers('u1')).welcome).toBeNull();
+    answer([{ ...paid, paystackRef: 'staxis-mobile-1' }]);
+    expect((await service.getBankTransfers('u1')).welcome).toBeNull();
+  });
+
   it('derives a stable narration code from the reference', () => {
     expect(
       transferCode('staxis-transfer-3f9a2c71-0000-4000-8000-000000000000'),

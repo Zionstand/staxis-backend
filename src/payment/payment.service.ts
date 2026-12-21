@@ -52,6 +52,8 @@ import {
   bankTransferDetails,
   BankTransferRecord,
   CANCELLED_TRANSFER,
+  EXPIRED_TRANSFER,
+  SUBSCRIPTION_PAYMENT,
   readBankTransfer,
   SETTLEABLE_STATUSES,
   toKobo,
@@ -1277,7 +1279,17 @@ export class PaymentService {
           JSON.stringify(dto.selectedPlans)
       );
     });
-    if (duplicate) return { ...this.publicTransfer(duplicate), reused: true };
+    if (duplicate) {
+      const saved = readBankTransfer(duplicate.checkoutSnapshot);
+      if (saved && Date.parse(saved.dueAt) > Date.now())
+        return { ...this.publicTransfer(duplicate), reused: true };
+      // Past due: close it and issue one with a new date. Staff can still
+      // confirm the old code if that is what the client paid.
+      await this.prisma.transaction.updateMany({
+        where: { id: duplicate.id, status: AWAITING_TRANSFER },
+        data: { status: EXPIRED_TRANSFER },
+      });
+    }
 
     const reference = `${TRANSFER_REFERENCE_PREFIX}${randomUUID()}`;
     const code = transferCode(reference);
@@ -1413,20 +1425,43 @@ export class PaymentService {
       where: { id: userId },
       select: { companyId: true },
     });
-    if (!user?.companyId) return { transfers: [] };
-    const rows = await this.prisma.transaction.findMany({
-      where: {
-        companyId: user.companyId,
-        status: AWAITING_TRANSFER,
-        checkoutSnapshot: { path: ['ownerUserId'], equals: userId },
-      },
-      orderBy: { date: 'desc' },
-      take: 20,
-    });
+    if (!user?.companyId) return { transfers: [], welcome: null };
+    const [rows, paid] = await Promise.all([
+      this.prisma.transaction.findMany({
+        where: {
+          companyId: user.companyId,
+          status: AWAITING_TRANSFER,
+          checkoutSnapshot: { path: ['ownerUserId'], equals: userId },
+        },
+        orderBy: { date: 'desc' },
+        take: 20,
+      }),
+      this.prisma.transaction.findMany({
+        where: {
+          companyId: user.companyId,
+          status: 'Paid',
+          ...SUBSCRIPTION_PAYMENT,
+        },
+        orderBy: { date: 'desc' },
+        take: 2,
+      }),
+    ]);
+    // A card payer sees the welcome steps on returning from checkout. A
+    // transfer is confirmed while the client is away, so say when their first
+    // ever subscription payment was a recent transfer.
+    const first = paid.length === 1 ? paid[0] : null;
+    const firstSnapshot = readCheckoutSnapshot(first?.checkoutSnapshot);
+    const welcome =
+      first?.paystackRef?.startsWith(TRANSFER_REFERENCE_PREFIX) &&
+      firstSnapshot?.ownerUserId === userId &&
+      Date.now() - first.date.getTime() < 30 * 24 * 60 * 60 * 1000
+        ? { reference: first.paystackRef }
+        : null;
     return {
       transfers: rows
         .map((row) => this.publicTransfer(row))
         .filter((row) => row !== null),
+      welcome,
     };
   }
 
@@ -1526,7 +1561,10 @@ export class PaymentService {
     const snapshot = transaction.checkoutSnapshot as Record<string, unknown>;
     const transfer = readBankTransfer(snapshot)!;
     const closed = await this.prisma.transaction.updateMany({
-      where: { id: transaction.id, status: AWAITING_TRANSFER },
+      where: {
+        id: transaction.id,
+        status: { in: [AWAITING_TRANSFER, EXPIRED_TRANSFER] },
+      },
       data: {
         status: CANCELLED_TRANSFER,
         checkoutSnapshot: {
@@ -1565,7 +1603,7 @@ export class PaymentService {
     const transfer = readBankTransfer(transaction?.checkoutSnapshot);
     if (!transaction || !snapshot || !transfer)
       throw new NotFoundException('Transfer request not found');
-    if (transaction.status !== AWAITING_TRANSFER)
+    if (![AWAITING_TRANSFER, EXPIRED_TRANSFER].includes(transaction.status))
       throw new ConflictException(
         `This transfer is ${transaction.status}, not awaiting payment`,
       );
@@ -2282,7 +2320,7 @@ export class PaymentService {
     // supplies server-built evidence that goes through every check below.
     const txData = transferEvidence ?? (await verifyPaystack(dto.reference));
     const settleableStatuses: string[] = transferEvidence
-      ? [...SETTLEABLE_STATUSES, AWAITING_TRANSFER]
+      ? [...SETTLEABLE_STATUSES, AWAITING_TRANSFER, EXPIRED_TRANSFER]
       : [...SETTLEABLE_STATUSES];
 
     if (txData.status !== 'success') {
