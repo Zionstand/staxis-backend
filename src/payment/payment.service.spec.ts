@@ -3,6 +3,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { InvoiceService } from 'src/invoice/invoice.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { PORTAL_EVENTS } from 'src/portal/portal-events';
 import {
   CheckoutSnapshot,
   publicTransaction,
@@ -1075,6 +1076,37 @@ describe('subscription payment trust boundaries', () => {
     );
     expect(database.paymentReceiptDelivery.upsert).toHaveBeenCalled();
     expect(database.company.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the portal about a company only on the payment that first verifies it', async () => {
+    const portalCalls = () =>
+      (events.emit.mock.calls as unknown[][]).filter(
+        ([name]) => name === PORTAL_EVENTS.COMPANY_PAID,
+      );
+    const first = await initializedAttempt();
+    database.company.findUnique.mockResolvedValue({
+      id: 'c1',
+      name: 'Test Company',
+      selectedPlans: ['p1'],
+      subscriptionType: 'monthly',
+      paymentVerified: false,
+    });
+    await service.verifyPayment('u1', first.checkout);
+    expect(portalCalls()).toEqual([
+      [PORTAL_EVENTS.COMPANY_PAID, { companyId: 'c1' }],
+    ]);
+
+    events.emit.mockClear();
+    const renewal = await initializedAttempt();
+    database.company.findUnique.mockResolvedValue({
+      id: 'c1',
+      name: 'Test Company',
+      selectedPlans: ['p1'],
+      subscriptionType: 'monthly',
+      paymentVerified: true,
+    });
+    await service.verifyPayment('u1', renewal.checkout);
+    expect(portalCalls()).toEqual([]);
   });
 
   it('handles a unique-reference race only after confirming company ownership', async () => {

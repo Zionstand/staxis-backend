@@ -28,6 +28,7 @@ export interface SyncCompany {
   nextBilling: Date | null;
   trialEndsAt: Date | null;
   gracePeriodEndsAt: Date | null;
+  websiteUrl: string | null;
   plans: SyncPlan[];
   contacts: { email: string; name: string }[];
 }
@@ -58,6 +59,7 @@ export class PortalSyncService {
       nextBilling: Date | null;
       trialEndsAt: Date | null;
       gracePeriodEndsAt: Date | null;
+      websiteUrl: string | null;
       selectedPlans: string[];
       users: { email: string; firstName: string; lastName: string }[];
     }[],
@@ -93,6 +95,7 @@ export class PortalSyncService {
       nextBilling: c.nextBilling,
       trialEndsAt: c.trialEndsAt,
       gracePeriodEndsAt: c.gracePeriodEndsAt,
+      websiteUrl: c.websiteUrl,
       plans: c.selectedPlans.flatMap((id) => {
         const p = byId.get(id);
         return p
@@ -130,6 +133,7 @@ export class PortalSyncService {
     nextBilling: true,
     trialEndsAt: true,
     gracePeriodEndsAt: true,
+    websiteUrl: true,
     selectedPlans: true,
     users: {
       where: { ...notDeleted(), role: 'CLIENT' as const },
@@ -172,6 +176,21 @@ export class PortalSyncService {
     if (!row) throw new NotFoundException('Company not found');
     const [company] = await this.shape([row]);
     return { company };
+  }
+
+  // Verified companies whose first paid transaction falls in the last `days` days. The portal's
+  // catch-up uses it for first-payment notices that never arrived. Ids only.
+  async firstPaid(days: number): Promise<{ ids: string[] }> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const rows = await this.prisma.transaction.groupBy({
+      by: ['companyId'],
+      where: { status: 'Paid', company: { paymentVerified: true } },
+      _min: { date: true },
+      having: { date: { _min: { gte: since } } },
+      take: 500,
+      orderBy: { companyId: 'asc' },
+    });
+    return { ids: rows.map((r) => r.companyId) };
   }
 
   // The people who hold an admin position here, so the portal can offer to invite them. No

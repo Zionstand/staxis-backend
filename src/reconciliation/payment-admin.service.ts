@@ -10,6 +10,10 @@ import { PaymentService } from 'src/payment/payment.service';
 import { ResolvePaymentDto } from 'src/payment/dto/resolve-payment.dto';
 import { PAYMENT_RECONCILER, PaymentReconciler } from './payment-reconciler';
 import { PaymentLedgerQuery } from './payment-admin.dto';
+import {
+  CancelBankTransferDto,
+  ConfirmBankTransferDto,
+} from 'src/payment/dto/bank-transfer.dto';
 import { reconciliationErrorCode } from './paystack-webhook.service';
 
 interface LedgerRow {
@@ -31,6 +35,7 @@ interface LedgerRow {
   resolutionReason: string | null;
   resolutionNote: string | null;
   resolvedAt: string | null;
+  transferCode: string | null;
 }
 
 // The union excludes attempts once a ledger row exists, including pre-link repair cases.
@@ -44,7 +49,8 @@ const ledger = Prisma.sql`
     COALESCE(a."payerEmail", t."checkoutSnapshot"->>'payerEmail', u."email") AS "contactEmail", COALESCE(a."payerPhone", u."phoneNumber") AS "contactPhone",
     COALESCE(a."resolution"->>'reason', t."checkoutSnapshot"#>>'{resolution,reason}') AS "resolutionReason",
     COALESCE(a."resolution"->>'note', t."checkoutSnapshot"#>>'{resolution,note}') AS "resolutionNote",
-    COALESCE(a."resolution"->>'at', t."checkoutSnapshot"#>>'{resolution,at}') AS "resolvedAt"
+    COALESCE(a."resolution"->>'at', t."checkoutSnapshot"#>>'{resolution,at}') AS "resolvedAt",
+    t."checkoutSnapshot"#>>'{bankTransfer,code}' AS "transferCode"
   FROM "Transaction" t
   JOIN "Company" c ON c."id" = t."companyId"
   LEFT JOIN "PaymentAttempt" a ON a."reference" = t."paystackRef"
@@ -65,7 +71,8 @@ const ledger = Prisma.sql`
   SELECT a."id", a."reference", (a."amountMinor"::numeric / 100)::double precision AS "amount", a."currency",
     a."description", a."status", (a."requiresReview" OR w."errorCode" IS NOT NULL) AS "requiresReview", COALESCE(a."reviewReason", w."errorCode") AS "reviewReason", a."createdAt" AS "date", a."kind" AS "source",
     c."id" AS "companyId", c."name" AS "companyName", a."payerName" AS "contactName", a."payerEmail" AS "contactEmail", a."payerPhone" AS "contactPhone",
-    a."resolution"->>'reason' AS "resolutionReason", a."resolution"->>'note' AS "resolutionNote", a."resolution"->>'at' AS "resolvedAt"
+    a."resolution"->>'reason' AS "resolutionReason", a."resolution"->>'note' AS "resolutionNote", a."resolution"->>'at' AS "resolvedAt",
+    NULL::text AS "transferCode"
   FROM "PaymentAttempt" a LEFT JOIN "Company" c ON c."id" = a."companyId"
   LEFT JOIN LATERAL (
     SELECT inbox."errorCode" FROM "PaystackWebhookInbox" inbox
@@ -100,9 +107,15 @@ export function ledgerProjection(row: LedgerRow) {
     resolutionReason: row.resolutionReason,
     resolutionNote: row.resolutionNote,
     resolvedAt: row.resolvedAt,
-    canRecheck: !!row.reference,
+    // Transfers have no provider record to recheck; staff confirm them instead.
+    canRecheck: !!row.reference && !row.transferCode,
     canResolve:
       !!row.reference && ['Pending', 'Hidden', 'Failed'].includes(row.status),
+    transferCode: row.transferCode,
+    // An expired invoice stays confirmable: the money may arrive late.
+    canConfirmTransfer:
+      !!row.transferCode &&
+      ['AwaitingTransfer', 'Expired'].includes(row.status),
   };
 }
 
@@ -137,7 +150,7 @@ export class PaymentAdminService {
     if (query.search?.trim()) {
       const search = `%${query.search.trim().slice(0, 200)}%`;
       filters.push(
-        Prisma.sql`("reference" ILIKE ${search} OR "description" ILIKE ${search} OR "companyName" ILIKE ${search} OR "contactEmail" ILIKE ${search} OR "contactName" ILIKE ${search})`,
+        Prisma.sql`("reference" ILIKE ${search} OR "transferCode" ILIKE ${search} OR "description" ILIKE ${search} OR "companyName" ILIKE ${search} OR "contactEmail" ILIKE ${search} OR "contactName" ILIKE ${search})`,
       );
     }
     const where = Prisma.join(filters, ' AND ');
@@ -224,5 +237,30 @@ export class PaymentAdminService {
       message:
         'Attempt closed administratively. A later successful payment can still reconcile.',
     };
+  }
+
+  confirmTransfer(
+    actorId: string,
+    reference: string,
+    dto: ConfirmBankTransferDto,
+  ) {
+    if (!reference || reference.length > 200)
+      throw new BadRequestException('Invalid payment reference');
+    return this.payment.confirmBankTransfer(
+      actorId,
+      reference,
+      dto.amountReceived,
+      dto.note,
+    );
+  }
+
+  cancelTransfer(
+    actorId: string,
+    reference: string,
+    dto: CancelBankTransferDto,
+  ) {
+    if (!reference || reference.length > 200)
+      throw new BadRequestException('Invalid payment reference');
+    return this.payment.cancelBankTransfer(actorId, reference, dto.note);
   }
 }

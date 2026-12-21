@@ -17,6 +17,10 @@ import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorato
 import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { ResolvePaymentDto } from 'src/payment/dto/resolve-payment.dto';
 import { PaymentLedgerQuery } from './payment-admin.dto';
+import {
+  CancelBankTransferDto,
+  ConfirmBankTransferDto,
+} from 'src/payment/dto/bank-transfer.dto';
 import { PaymentAdminService } from './payment-admin.service';
 
 @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
@@ -43,5 +47,22 @@ export class PaymentAdminController {
     @Body() dto: ResolvePaymentDto,
   ) {
     return this.payments.resolve(req.user.id, reference, dto);
+  }
+  /** Record that a client's bank transfer arrived, activating their plans. */
+  @Post(':reference/confirm-transfer')
+  confirmTransfer(
+    @Req() req: AuthenticatedRequest,
+    @Param('reference') reference: string,
+    @Body() dto: ConfirmBankTransferDto,
+  ) {
+    return this.payments.confirmTransfer(req.user.id, reference, dto);
+  }
+  @Post(':reference/cancel-transfer')
+  cancelTransfer(
+    @Req() req: AuthenticatedRequest,
+    @Param('reference') reference: string,
+    @Body() dto: CancelBankTransferDto,
+  ) {
+    return this.payments.cancelTransfer(req.user.id, reference, dto);
   }
 }

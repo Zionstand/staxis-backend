@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { PaymentService } from './payment.service';
@@ -20,6 +21,7 @@ import { PositionGuard } from 'src/auth/guards/position.guard';
 import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { ReconcilePaymentDto } from './dto/reconcile-payment.dto';
 import { PaymentRateLimitGuard } from 'src/paystack/payment-rate-limit.guard';
+import { RequestBankTransferDto } from './dto/bank-transfer.dto';
 
 @UseGuards(JwtAuthGuard, PaymentRateLimitGuard)
 @Controller('payment')
@@ -121,5 +123,55 @@ export class PaymentController {
   @SkipSubscriptionCheck()
   getCheckoutContext(@Req() req: { user: { id: string } }) {
     return this.paymentService.getCheckoutContext(req.user.id);
+  }
+
+  // ── Bank transfer ───────────────────────────────────────────────────────
+  // All skip the subscription gate: a client who has not paid yet must be able
+  // to ask for an invoice and download it.
+
+  @Get('transfer/availability')
+  @SkipSubscriptionCheck()
+  bankTransferAvailability() {
+    return this.paymentService.bankTransferAvailability();
+  }
+
+  @Post('transfer')
+  @SkipSubscriptionCheck()
+  requestBankTransfer(
+    @Req() req: { user: { id: string } },
+    @Body() dto: RequestBankTransferDto,
+  ) {
+    return this.paymentService.requestBankTransfer(req.user.id, dto);
+  }
+
+  @Get('transfer')
+  @SkipSubscriptionCheck()
+  getBankTransfers(@Req() req: { user: { id: string } }) {
+    return this.paymentService.getBankTransfers(req.user.id);
+  }
+
+  @Get('transfer/:reference/proforma')
+  @SkipSubscriptionCheck()
+  async getProforma(
+    @Req() req: { user: { id: string } },
+    @Param('reference') reference: string,
+  ) {
+    const { filename, pdf } = await this.paymentService.getProformaPdf(
+      req.user.id,
+      reference,
+    );
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${filename}"`,
+    });
+  }
+
+  @Post('transfer/:reference/cancel')
+  @SkipSubscriptionCheck()
+  cancelBankTransfer(
+    @Req() req: { user: { id: string } },
+    @Param('reference') reference: string,
+  ) {
+    return this.paymentService.cancelOwnBankTransfer(req.user.id, reference);
   }
 }

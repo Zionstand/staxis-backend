@@ -20,9 +20,7 @@ export const AbandonedCheckoutEmail = ({
   amount,
   billingCycle,
   step,
-  offerTrial,
   payUrl,
-  trialUrl,
   unsubscribeUrl,
 }: {
   firstName: string;
@@ -31,9 +29,7 @@ export const AbandonedCheckoutEmail = ({
   amount: number;
   billingCycle: string;
   step: number;
-  offerTrial: boolean;
   payUrl: string;
-  trialUrl: string;
   unsubscribeUrl: string;
 }) => {
   const cycleLabel =
@@ -47,13 +43,15 @@ export const AbandonedCheckoutEmail = ({
     ? planNames.join(', ')
     : 'your selected plan';
 
-  // Day 14 pivots to the free trial when the company has never used it —
-  // a much lower-friction ask for someone who ignored three payment emails.
-  const pivotToTrial = offerTrial && step >= 14;
-
   const copy: Record<
     number,
-    { banner: string; color: string; subject: string; lead: string; extra: string }
+    {
+      banner: string;
+      color: string;
+      subject: string;
+      lead: string;
+      extra: string;
+    }
   > = {
     1: {
       banner: '&#9889;&nbsp;&nbsp;You are one step from going live',
@@ -86,14 +84,10 @@ export const AbandonedCheckoutEmail = ({
         </p>`,
     },
     14: {
-      banner: pivotToTrial
-        ? '&#127873;&nbsp;&nbsp;Try it free for 30 days instead'
-        : '&#9203;&nbsp;&nbsp;Your selection is still waiting',
+      banner: '&#9203;&nbsp;&nbsp;Your selection is still waiting',
       color: '#16a34a',
-      subject: pivotToTrial ? 'Start free — pay nothing today' : 'Still interested?',
-      lead: pivotToTrial
-        ? `You have not activated <strong>${companyName}</strong> yet, so let us take payment off the table entirely. Start a <strong>30-day free trial</strong> — full access, no card required, and you only decide about paying at the end of it.`
-        : `Your plan selection for <strong>${companyName}</strong> is still saved and priced as it was. Nothing has changed and nothing has expired — you can pick up exactly where you left off.`,
+      subject: 'Still interested?',
+      lead: `Your plan selection for <strong>${companyName}</strong> is still saved. You can pick up exactly where you left off.`,
       extra: '',
     },
     30: {
@@ -117,16 +111,9 @@ export const AbandonedCheckoutEmail = ({
     ${summaryCard('Your Saved Selection', [
       ['Plans', planList],
       ['Billing Cycle', cycleLabel],
-      [pivotToTrial ? 'Amount after trial' : 'Amount due', formatNaira(amount)],
+      ['Amount due', formatNaira(amount)],
     ])}
-    ${
-      pivotToTrial
-        ? ctaButton(trialUrl, 'Start My Free Trial', '#16a34a') +
-          `<p style="margin:16px 0 0 0;font-size:13px;color:#94a3b8;text-align:center;">
-            Prefer to subscribe now? <a href="${payUrl}" style="color:#e11d48;text-decoration:none;">Complete payment instead</a>.
-          </p>`
-        : ctaButton(payUrl, step === 30 ? 'Activate My Account' : 'Complete My Payment')
-    }
+    ${ctaButton(payUrl, step === 30 ? 'Activate My Account' : 'Complete My Payment')}
   `;
 
   return BaseEmailLayout({
@@ -142,7 +129,6 @@ export const AbandonedCheckoutEmail = ({
 export const abandonedCheckoutSubject = (
   step: number,
   companyName: string,
-  offerTrial: boolean,
 ): string => {
   switch (step) {
     case 1:
@@ -152,9 +138,7 @@ export const abandonedCheckoutSubject = (
     case 7:
       return `Any questions about your Staxis plan?`;
     case 14:
-      return offerTrial
-        ? `Start ${companyName} free for 30 days — no card needed`
-        : `Your Staxis plan selection is still saved`;
+      return `Your Staxis plan selection is still saved`;
     case 30:
       return `Last reminder about activating ${companyName}`;
     default:
