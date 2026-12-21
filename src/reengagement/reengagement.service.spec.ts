@@ -241,3 +241,44 @@ describe('live run', () => {
     expect(prisma.dripEmailLog.findMany).not.toHaveBeenCalled();
   });
 });
+
+describe('abandoned checkout', () => {
+  const company = {
+    id: 'co-1',
+    name: 'Ada Logistics',
+    selectedPlans: ['p1'],
+    amount: 90000,
+    subscriptionType: 'monthly',
+    planSelectedAt: daysAgo(14),
+    createdAt: daysAgo(20),
+    users: [userDueForStep3],
+  };
+
+  const build = () => {
+    const built = buildService([]);
+    const findMany = jest.fn().mockResolvedValue([company]);
+    Object.assign(built.prisma, {
+      company: { findMany },
+      plan: { findMany: jest.fn().mockResolvedValue([]) },
+    });
+    return { ...built, findMany };
+  };
+
+  it('leaves out companies with a recent invoice awaiting transfer', async () => {
+    const { service, findMany } = build();
+    await service.runAbandonedCheckout();
+    const { none } = findMany.mock.calls[0][0].where.transactions;
+    expect(none.status).toBe('AwaitingTransfer');
+    // Past the 7-day due date plus 3 days to confirm, reminders resume.
+    const pausedDays = (Date.now() - Number(none.date.gte)) / 86_400_000;
+    expect(pausedDays).toBeCloseTo(10, 2);
+  });
+
+  it('asks for payment on day 14 and offers no trial', async () => {
+    const { service, mail } = build();
+    await service.runAbandonedCheckout();
+    const { subject, html } = mail.sendMail.mock.calls[0][0];
+    expect(`${subject} ${html}`).not.toMatch(/trial|free for 30/i);
+    expect(html).toContain('/billing');
+  });
+});

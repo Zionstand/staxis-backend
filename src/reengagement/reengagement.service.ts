@@ -4,6 +4,10 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import {
+  AWAITING_TRANSFER,
+  TRANSFER_REMINDER_PAUSE_DAYS,
+} from 'src/payment/bank-transfer.util';
+import {
   AbandonedCheckoutEmail,
   abandonedCheckoutSubject,
 } from 'emails/abandoned-checkout-email';
@@ -19,6 +23,7 @@ import {
   type Campaign,
   daysSince,
   dueStep,
+  MS_PER_DAY,
 } from './reengagement.constants';
 
 /** One email a dry run would have sent. */
@@ -170,6 +175,18 @@ export class ReengagementService {
         paymentVerified: false,
         selectedPlans: { isEmpty: false },
         users: { some: { ...ELIGIBLE_USER, onboardingCompleted: true } },
+        // Someone holding a proforma invoice has not abandoned anything: they
+        // are getting it approved, or have paid and await confirmation.
+        transactions: {
+          none: {
+            status: AWAITING_TRANSFER,
+            date: {
+              gte: new Date(
+                now.getTime() - TRANSFER_REMINDER_PAUSE_DAYS * MS_PER_DAY,
+              ),
+            },
+          },
+        },
       },
       select: {
         id: true,
@@ -177,7 +194,6 @@ export class ReengagementService {
         selectedPlans: true,
         amount: true,
         subscriptionType: true,
-        isTrialUsed: true,
         planSelectedAt: true,
         createdAt: true,
         users: {
@@ -222,13 +238,12 @@ export class ReengagementService {
           companyName: company.name,
         },
         () => {
-          const offerTrial = !company.isTrialUsed;
           const planNames = company.selectedPlans
             .map((id) => planNameById.get(id))
             .filter((n): n is string => Boolean(n));
 
           return {
-            subject: abandonedCheckoutSubject(step, company.name, offerTrial),
+            subject: abandonedCheckoutSubject(step, company.name),
             html: AbandonedCheckoutEmail({
               firstName: user.firstName,
               companyName: company.name,
@@ -236,9 +251,7 @@ export class ReengagementService {
               amount: company.amount,
               billingCycle: company.subscriptionType,
               step,
-              offerTrial,
               payUrl: this.frontendUrl('/billing'),
-              trialUrl: this.frontendUrl('/onboarding?step=plan&trial=1'),
               unsubscribeUrl: this.unsubscribeUrl(user.id),
             }),
           };
@@ -619,18 +632,10 @@ export class ReengagementService {
 
     const abandoned = CAMPAIGN_STEPS[CAMPAIGN.ABANDONED_CHECKOUT].map(
       (step) => {
-        // Only step 14+ changes on this flag, so exercise the trial pivot there
-        // and the payment CTA everywhere else.
-        const offerTrial = step === 14;
         return {
           campaign: CAMPAIGN.ABANDONED_CHECKOUT,
           step,
-          note: offerTrial ? 'free-trial pivot' : undefined,
-          subject: abandonedCheckoutSubject(
-            step,
-            SAMPLE.companyName,
-            offerTrial,
-          ),
+          subject: abandonedCheckoutSubject(step, SAMPLE.companyName),
           html: AbandonedCheckoutEmail({
             firstName: SAMPLE.firstName,
             companyName: SAMPLE.companyName,
@@ -638,9 +643,7 @@ export class ReengagementService {
             amount: SAMPLE.amount,
             billingCycle: SAMPLE.billingCycle,
             step,
-            offerTrial,
             payUrl,
-            trialUrl: this.frontendUrl('/onboarding?step=plan&trial=1'),
             unsubscribeUrl,
           }),
         };

@@ -26,6 +26,12 @@ export const TRANSFER_REFERENCE_PREFIX = 'staxis-transfer-';
 /** Days a client has to pay before staff should follow up. Informational only. */
 export const TRANSFER_DUE_DAYS = 7;
 
+/**
+ * How long an open invoice pauses the "you have not paid" emails. Runs a few
+ * days past the due date so a transfer staff have yet to confirm isn't chased.
+ */
+export const TRANSFER_REMINDER_PAUSE_DAYS = TRANSFER_DUE_DAYS + 3;
+
 export interface BankTransferRecord {
   /** Short code the client puts in the transfer narration, e.g. STX-3F9A2C71. */
   code: string;
