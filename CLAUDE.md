@@ -104,6 +104,8 @@ Services never write notifications directly; they emit `NOTIFICATION_EVENTS.EMIT
 
 ### Payments (Paystack)
 
+`PaymentService` (`src/payment/payment.service.ts`) is only the public surface; each operation lives in a focused service beside it (checkout, settlement, subscription activation, bank transfer, renewals, subscription events, recurring settlement, receipts, pending payments). Add new logic to those or to a new service, not to the facade, and keep non-test files under 650 lines. Specs build the set through `createPaymentService` (`payment.spec-helper.ts`).
+
 All new checkout references originate on the API (`Transaction.checkoutSnapshot` for subscriptions, `PaymentAttempt` for on-demand). Verify every payment server-side via `src/paystack/paystack-client.ts`; rely on unique `paystackRef` constraints and row locks for idempotency. `PaymentReconciliationModule` owns `/payment/webhook`, durable leased inbox processing, recovery, and receipt retries. See [PAYMENT_ROLLOUT.md](./PAYMENT_ROLLOUT.md).
 
 ### Domain notes & Portal Integration

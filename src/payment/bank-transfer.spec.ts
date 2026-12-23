@@ -1,4 +1,5 @@
 import { PaymentService } from './payment.service';
+import { createPaymentService } from './payment.spec-helper';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { InvoiceService } from 'src/invoice/invoice.service';
@@ -102,7 +103,7 @@ describe('subscription bank transfer', () => {
     );
     invoice.generateProformaPdf.mockResolvedValue(Buffer.from('%PDF'));
     mail.sendMail.mockResolvedValue(true);
-    service = new PaymentService(
+    service = createPaymentService(
       database as unknown as PrismaService,
       mail as unknown as MailService,
       invoice as unknown as InvoiceService,

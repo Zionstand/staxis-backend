@@ -20,7 +20,7 @@
 ### M3.1 — Single NeonDB & Money Ledger Normalization
 1. Convert `staxis-backend`'s `Float` money columns (`Plan`, `Bundle`, `Invoice`, `Transaction`, `ServiceOrder`, `ServiceRequest`, `Company`) to `BigInt` kobo using expand-contract Prisma migrations (add `*Minor BigInt`, backfill `ROUND(val * 100)`, dual-write, switch reads, drop `Float`).
 2. Move Portal's Drizzle tables into a dedicated `portal` Postgres schema inside the **same NeonDB project** (`pg_dump --schema`) and link `portal.clients.external_company_id` → `public."Company".id`.
-3. Decompose monolithic `src/payment/payment.service.ts` (3k+ LOC) into focused domain services before adding Portal billing/Flutterwave logic.
+3. Decompose monolithic `src/payment/payment.service.ts` (3k+ LOC) into focused domain services before adding Portal billing/Flutterwave logic. **Done (P3-01).**
 
 ### M3.2 — Unified Identity, Admin TOTP MFA & 4-Tier RBAC
 1. Port Portal's `argon2id` password hashing (lazy upgrade from `bcrypt` on login), RFC 6238 TOTP MFA (`AES-256-GCM` with `MFA_ENCRYPTION_KEY`), hashed recovery codes, and `ServiceAgreementAcceptance` gate into `staxis-backend`.
