@@ -1,13 +1,27 @@
 import type { Prisma } from 'generated/prisma/client';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { RevalidateService } from 'src/revalidate/revalidate.service';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 
 @Injectable()
 export class BlogService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly revalidate?: RevalidateService,
+  ) {}
+
+  private revalidateBlog(slug: string, previousSlug?: string) {
+    const tags = ['blog', `post-${slug}`];
+    const paths = ['/blog', `/blog/${slug}`, '/sitemap.xml'];
+    if (previousSlug && previousSlug !== slug) {
+      tags.push(`post-${previousSlug}`);
+      paths.push(`/blog/${previousSlug}`);
+    }
+    this.revalidate?.trigger({ tags, paths });
+  }
 
   private async generateUniqueSlug(
     title: string,
@@ -28,7 +42,7 @@ export class BlogService {
 
   async createPost(authorId: string, dto: CreatePostDto) {
     const slug = await this.generateUniqueSlug(dto.title);
-    return this.prisma.post.create({
+    const created = await this.prisma.post.create({
       data: {
         title: dto.title,
         slug,
@@ -42,6 +56,8 @@ export class BlogService {
       },
       include: { author: { select: { firstName: true, lastName: true } } },
     });
+    this.revalidateBlog(created.slug);
+    return created;
   }
 
   async updatePost(id: string, dto: UpdatePostDto) {
@@ -53,7 +69,7 @@ export class BlogService {
         ? await this.generateUniqueSlug(dto.title, id)
         : post.slug;
 
-    return this.prisma.post.update({
+    const updated = await this.prisma.post.update({
       where: { id },
       data: {
         ...(dto.title && { title: dto.title, slug }),
@@ -65,12 +81,14 @@ export class BlogService {
       },
       include: { author: { select: { firstName: true, lastName: true } } },
     });
+    this.revalidateBlog(updated.slug, post.slug);
+    return updated;
   }
 
   async publishPost(id: string) {
     const post = await this.prisma.post.findUnique({ where: { id } });
     if (!post) throw new NotFoundException('Post not found');
-    return this.prisma.post.update({
+    const updated = await this.prisma.post.update({
       where: { id },
       data: {
         status: 'PUBLISHED',
@@ -78,22 +96,27 @@ export class BlogService {
       },
       include: { author: { select: { firstName: true, lastName: true } } },
     });
+    this.revalidateBlog(updated.slug);
+    return updated;
   }
 
   async unpublishPost(id: string) {
     const post = await this.prisma.post.findUnique({ where: { id } });
     if (!post) throw new NotFoundException('Post not found');
-    return this.prisma.post.update({
+    const updated = await this.prisma.post.update({
       where: { id },
       data: { status: 'DRAFT' },
       include: { author: { select: { firstName: true, lastName: true } } },
     });
+    this.revalidateBlog(updated.slug);
+    return updated;
   }
 
   async deletePost(id: string) {
     const post = await this.prisma.post.findUnique({ where: { id } });
     if (!post) throw new NotFoundException('Post not found');
     await this.prisma.post.delete({ where: { id } });
+    this.revalidateBlog(post.slug);
   }
 
   async getAdminPosts(query: {

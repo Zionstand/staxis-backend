@@ -49,6 +49,11 @@ export class TicketController {
     return this.ticketService.getUserTickets(req.user.id, status, search);
   }
 
+  @Get('my/open-count')
+  getOpenCount(@Req() req: AuthenticatedRequest) {
+    return this.ticketService.getUserOpenTicketsCount(req.user.id);
+  }
+
   @Get('my/:id')
   getMyTicketDetail(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.ticketService.getUserTicketDetail(req.user.id, id);
@@ -62,11 +67,6 @@ export class TicketController {
     @Body() dto: ReplyTicketDto,
   ) {
     return this.ticketService.replyToTicket(req.user.id, id, dto);
-  }
-
-  @Get('my/open-count')
-  getOpenCount(@Req() req: AuthenticatedRequest) {
-    return this.ticketService.getUserOpenTicketsCount(req.user.id);
   }
 
   // ─── Admin ────────────────────────────────────────────────────────────────

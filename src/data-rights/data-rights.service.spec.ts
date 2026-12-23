@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 jest.mock('src/prisma/prisma.service', () => ({ PrismaService: class {} }));
+import { PrismaService } from 'src/prisma/prisma.service';
 import {
   DataRightsService,
   RESPONSE_DAYS,
@@ -9,18 +10,18 @@ import {
 const DAY = 86_400_000;
 
 function makePrisma() {
-  const prisma: any = {
+  return {
     user: {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
       findMany: jest.fn(),
-      update: jest.fn((a) => a),
+      update: jest.fn((a: unknown) => a),
     },
     dataRequest: {
-      create: jest.fn((a) => a),
+      create: jest.fn((a: unknown) => a),
       findUnique: jest.fn(),
       findMany: jest.fn(),
-      update: jest.fn((a) => a),
+      update: jest.fn((a: unknown) => a),
     },
     pushToken: { deleteMany: jest.fn(() => ({ count: 2 })) },
     notification: {
@@ -42,22 +43,27 @@ function makePrisma() {
     ticket: { findMany: jest.fn(() => []) },
     transaction: { findMany: jest.fn(() => []) },
     dripEmailLog: { findMany: jest.fn(() => []) },
-    $transaction: jest.fn(async (ops: unknown[]) => ops.map((o: any) => o)),
+    $transaction: jest.fn((ops: unknown[]) => Promise.resolve(ops)),
   };
-  prisma.$transaction = jest.fn(async (ops: any[]) => ops);
-  return prisma;
 }
 
 describe('DataRightsService', () => {
   it('logs a request with a 30 day deadline and links the account', async () => {
     const prisma = makePrisma();
     prisma.user.findFirst.mockResolvedValue({ id: 'u1' });
-    const svc = new DataRightsService(prisma);
+    const svc = new DataRightsService(prisma as unknown as PrismaService);
     const before = Date.now();
-    const out: any = await svc.createRequest(
-      { email: ' Ada@Acme.NG ', type: 'ACCESS' as any },
+    const out = (await svc.createRequest(
+      { email: ' Ada@Acme.NG ', type: 'ACCESS' },
       'admin1',
-    );
+    )) as unknown as {
+      data: {
+        requesterEmail: string;
+        userId: string;
+        dueAt: Date;
+        receivedAt: Date;
+      };
+    };
     expect(out.data.requesterEmail).toBe('ada@acme.ng');
     expect(out.data.userId).toBe('u1');
     const days =
@@ -74,9 +80,11 @@ describe('DataRightsService', () => {
       erasedAt: null,
       admin: null,
     });
-    const svc = new DataRightsService(prisma);
-    const out: any = await svc.erase('u1');
-    const data = prisma.user.update.mock.calls[0][0].data;
+    const svc = new DataRightsService(prisma as unknown as PrismaService);
+    const out = await svc.erase('u1');
+    const data = (
+      prisma.user.update.mock.calls as [{ data: Record<string, unknown> }][]
+    )[0][0].data;
     expect(data.email).toBe('erased-u1@erased.invalid');
     expect(data).toMatchObject({
       firstName: 'Erased',
@@ -89,7 +97,12 @@ describe('DataRightsService', () => {
     });
     expect(data.sessionVersion).toEqual({ increment: 1 });
     expect(data.erasedAt).toBeInstanceOf(Date);
-    expect(prisma.serviceOrder.updateMany.mock.calls[0][0].data).toMatchObject({
+    const orderUpdateData = (
+      prisma.serviceOrder.updateMany.mock.calls as unknown as [
+        { data: Record<string, unknown> },
+      ][]
+    )[0][0].data;
+    expect(orderUpdateData).toMatchObject({
       guestEmail: null,
       guestName: 'Erased',
     });
@@ -102,7 +115,7 @@ describe('DataRightsService', () => {
 
   it('is safe to repeat and refuses to erase a team member', async () => {
     const prisma = makePrisma();
-    const svc = new DataRightsService(prisma);
+    const svc = new DataRightsService(prisma as unknown as PrismaService);
     prisma.user.findUnique.mockResolvedValueOnce({
       id: 'u1',
       email: 'x',
@@ -129,16 +142,20 @@ describe('DataRightsService', () => {
       erasedAt: null,
       admin: null,
     });
-    const svc = new DataRightsService(prisma);
+    const svc = new DataRightsService(prisma as unknown as PrismaService);
     const now = new Date('2026-11-05T10:00:00Z');
     expect(await svc.purgeExpired(now)).toBe(1);
-    const where = prisma.user.findMany.mock.calls[0][0].where;
+    const where = (
+      prisma.user.findMany.mock.calls as [
+        { where: { OR: [{ deletedAt: { lt: Date } }, { deletedAt: null }] } },
+      ][]
+    )[0][0].where;
     expect(where).toMatchObject({
       isDeleted: true,
       erasedAt: null,
       admin: { is: null },
     });
-    const cutoff = where.OR[0].deletedAt.lt as Date;
+    const cutoff = where.OR[0].deletedAt.lt;
     expect(cutoff.toISOString()).toBe('2025-11-05T10:00:00.000Z');
     expect(RETENTION_MONTHS).toBe(12);
     // Accounts closed before deletedAt existed are judged by their last update.
@@ -160,9 +177,15 @@ describe('DataRightsService', () => {
       email: 'ada@acme.ng',
       company: { id: 'c1', name: 'Acme' },
     });
-    const svc = new DataRightsService(prisma);
-    const out: any = await svc.exportFor('r1');
-    const select = prisma.user.findUnique.mock.calls[0][0].select;
+    const svc = new DataRightsService(prisma as unknown as PrismaService);
+    const out = (await svc.exportFor('r1')) as unknown as {
+      account: { email: string };
+    } & Record<string, unknown>;
+    const select = (
+      prisma.user.findUnique.mock.calls as [
+        { select: Record<string, unknown> },
+      ][]
+    )[0][0].select;
     for (const secret of [
       'password',
       'refreshToken',
@@ -181,8 +204,11 @@ describe('DataRightsService', () => {
         'auditSubmissions',
       ]),
     );
-    expect(
-      prisma.transaction.findMany.mock.calls[0][0].select.checkoutSnapshot,
-    ).toBeUndefined();
+    const txSelect = (
+      prisma.transaction.findMany.mock.calls as unknown as [
+        { select: Record<string, unknown> },
+      ][]
+    )[0][0].select;
+    expect(txSelect.checkoutSnapshot).toBeUndefined();
   });
 });

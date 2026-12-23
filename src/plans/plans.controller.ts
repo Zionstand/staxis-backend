@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
+import { Public } from 'src/decorators/public.decorator';
 import { PlansService } from './plans.service';
 
+@Public()
 @Controller('plans')
 export class PlansController {
   constructor(private plans: PlansService) {}
@@ -11,6 +13,7 @@ export class PlansController {
   }
 }
 
+@Public()
 @Controller('bundles')
 export class BundlesController {
   constructor(private plans: PlansService) {}

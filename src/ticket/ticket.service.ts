@@ -18,6 +18,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { primaryFrontendUrl } from 'src/utils/frontend-url';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
 import { TicketStatus } from 'generated/prisma/enums';
@@ -445,7 +446,7 @@ export class TicketService {
         <hr/>
         <p style="white-space:pre-wrap">${body}</p>
         <p style="margin-top:24px">
-          <a href="${process.env.FRONTEND_URL}/a/tickets/${ticket.id}"
+          <a href="${primaryFrontendUrl()}/a/tickets/${ticket.id}"
              style="background:#e11d48;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">
             View Ticket
           </a>
@@ -512,7 +513,7 @@ export class TicketService {
         <p><strong>Subject:</strong> ${ticket.subject}</p>
         <p>The status of your support ticket has been updated to <strong>${label}</strong>.</p>
         <p style="margin-top:24px">
-          <a href="${process.env.FRONTEND_URL}/support/${ticket.id}"
+          <a href="${primaryFrontendUrl()}/support/${ticket.id}"
              style="background:#e11d48;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">
             View Ticket
           </a>
@@ -535,7 +536,7 @@ export class TicketService {
         <hr/>
         <p style="white-space:pre-wrap">${body}</p>
         <p style="margin-top:24px">
-          <a href="${process.env.FRONTEND_URL}/support/${ticket.id}"
+          <a href="${primaryFrontendUrl()}/support/${ticket.id}"
              style="background:#e11d48;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">
             View Ticket
           </a>

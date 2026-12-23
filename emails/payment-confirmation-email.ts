@@ -1,3 +1,5 @@
+import { primaryFrontendUrl } from '../src/utils/frontend-url';
+
 export const PaymentConfirmationEmail = ({
   firstName,
   companyName,
@@ -124,7 +126,7 @@ export const PaymentConfirmationEmail = ({
                 <table cellpadding="0" cellspacing="0" width="100%">
                   <tr>
                     <td align="center">
-                      <a href="${process.env.FRONTEND_URL}/dashboard"
+                      <a href="${primaryFrontendUrl()}/dashboard"
                         style="display:inline-block;padding:14px 36px;background-color:#f59e0b;color:#0f172a;font-size:14px;font-weight:700;text-decoration:none;border-radius:6px;letter-spacing:0.5px;text-transform:uppercase;">
                         Go to Your Dashboard
                       </a>
@@ -149,9 +151,9 @@ export const PaymentConfirmationEmail = ({
                   &copy; ${new Date().getFullYear()} Zionstand Digital Technologies Limited &nbsp;|&nbsp; RC: 7676055
                 </p>
                 <p style="margin:0;font-size:11px;color:#94a3b8;text-align:center;">
-                  <a href="${process.env.FRONTEND_URL}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy Policy</a>
+                  <a href="${primaryFrontendUrl()}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy Policy</a>
                   &nbsp;&middot;&nbsp;
-                  <a href="${process.env.FRONTEND_URL}/terms" style="color:#94a3b8;text-decoration:underline;">Terms of Service</a>
+                  <a href="${primaryFrontendUrl()}/terms" style="color:#94a3b8;text-decoration:underline;">Terms of Service</a>
                 </p>
               </td>
             </tr>

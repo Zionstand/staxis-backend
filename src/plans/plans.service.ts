@@ -2,8 +2,10 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { RevalidateService } from 'src/revalidate/revalidate.service';
 import { CreateTrackDto } from './dto/create-track.dto';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { CreateBundleDto } from './dto/create-bundle.dto';
@@ -30,7 +32,17 @@ const BUNDLE_INCLUDE = {
 
 @Injectable()
 export class PlansService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly revalidate?: RevalidateService,
+  ) {}
+
+  private revalidatePlans() {
+    this.revalidate?.trigger({
+      tags: ['plans', 'solutions'],
+      paths: ['/', '/pricing', '/solutions'],
+    });
+  }
 
   // ── Public ────────────────────────────────────────────────────────────────
 
@@ -58,6 +70,7 @@ export class PlansService {
 
   async createTrack(dto: CreateTrackDto) {
     const track = await this.prisma.track.create({ data: dto });
+    this.revalidatePlans();
     return { track, message: 'Track created' };
   }
 
@@ -66,6 +79,7 @@ export class PlansService {
       where: { id: trackId },
       data: dto,
     });
+    this.revalidatePlans();
     return { track, message: 'Track updated' };
   }
 
@@ -77,6 +91,7 @@ export class PlansService {
       );
     }
     await this.prisma.track.delete({ where: { id: trackId } });
+    this.revalidatePlans();
     return { message: 'Track deleted' };
   }
 
@@ -108,6 +123,7 @@ export class PlansService {
         },
       },
     });
+    this.revalidatePlans();
     return { plan, message: 'Plan created' };
   }
 
@@ -117,6 +133,7 @@ export class PlansService {
       where: { id: planId },
       data: { ...rest, ...(price !== undefined ? { price } : {}) },
     });
+    this.revalidatePlans();
     return { plan, message: 'Plan updated' };
   }
 
@@ -126,6 +143,7 @@ export class PlansService {
       where: { id: planId },
       data: { isActive: false },
     });
+    this.revalidatePlans();
     return { plan, message: 'Plan deactivated' };
   }
 
@@ -167,6 +185,7 @@ export class PlansService {
       },
       include: BUNDLE_INCLUDE,
     });
+    this.revalidatePlans();
     return { bundle, message: 'Bundle created' };
   }
 
@@ -198,12 +217,14 @@ export class PlansService {
       return tx.bundle.findUnique({ where: { id }, include: BUNDLE_INCLUDE });
     });
 
+    this.revalidatePlans();
     return { bundle, message: 'Bundle updated' };
   }
 
   async deleteBundle(id: string) {
     // BundlePlan rows cascade-delete via onDelete: Cascade
     await this.prisma.bundle.delete({ where: { id } });
+    this.revalidatePlans();
     return { message: 'Bundle deleted' };
   }
 
@@ -213,6 +234,7 @@ export class PlansService {
         this.prisma.bundle.update({ where: { id }, data: { order } }),
       ),
     );
+    this.revalidatePlans();
     return { message: 'Bundles reordered' };
   }
 
@@ -225,7 +247,7 @@ export class PlansService {
       select: { id: true },
     });
 
-    return this.prisma.trackFeature.create({
+    const feature = await this.prisma.trackFeature.create({
       data: {
         trackId,
         name: dto.name,
@@ -238,20 +260,25 @@ export class PlansService {
         values: { select: { planId: true, included: true, value: true } },
       },
     });
+    this.revalidatePlans();
+    return feature;
   }
 
   async updateFeature(
     featureId: string,
     dto: { name?: string; order?: number },
   ) {
-    return this.prisma.trackFeature.update({
+    const feature = await this.prisma.trackFeature.update({
       where: { id: featureId },
       data: dto,
     });
+    this.revalidatePlans();
+    return feature;
   }
 
   async deleteFeature(featureId: string) {
     await this.prisma.trackFeature.delete({ where: { id: featureId } });
+    this.revalidatePlans();
     return { message: 'Feature deleted' };
   }
 
@@ -261,6 +288,7 @@ export class PlansService {
         this.prisma.trackFeature.update({ where: { id }, data: { order } }),
       ),
     );
+    this.revalidatePlans();
     return { message: 'Features reordered' };
   }
 
@@ -269,7 +297,7 @@ export class PlansService {
     planId: string,
     dto: { included?: boolean; value?: string | null },
   ) {
-    return this.prisma.trackFeatureValue.upsert({
+    const value = await this.prisma.trackFeatureValue.upsert({
       where: { featureId_planId: { featureId, planId } },
       update: { included: dto.included ?? false, value: dto.value ?? null },
       create: {
@@ -279,6 +307,8 @@ export class PlansService {
         value: dto.value ?? null,
       },
     });
+    this.revalidatePlans();
+    return value;
   }
 
   // ── Reorder ────────────────────────────────────────────────────────────────
@@ -289,6 +319,7 @@ export class PlansService {
         this.prisma.track.update({ where: { id }, data: { order } }),
       ),
     );
+    this.revalidatePlans();
     return { message: 'Tracks reordered' };
   }
 
@@ -298,6 +329,7 @@ export class PlansService {
         this.prisma.plan.update({ where: { id }, data: { order } }),
       ),
     );
+    this.revalidatePlans();
     return { message: 'Plans reordered' };
   }
 }

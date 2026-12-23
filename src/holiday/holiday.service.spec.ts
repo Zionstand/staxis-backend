@@ -281,21 +281,31 @@ describe('HolidayService approvals', () => {
     });
 
   it('holds a movable date until it is approved', async () => {
-    const { service, rows } = build([], { camp: eid() });
-    await service.setDate({ campaignId: 'c2', date: '2026-12-01' }, 'admin1');
-    expect(rows[0].status).toBe('PENDING_APPROVAL');
-    await service.approve(rows[0].id, 'admin1');
-    expect(rows[0].status).toBe('SCHEDULED');
-    expect(rows[0].approvedById).toBe('admin1');
+    jest.useFakeTimers().setSystemTime(NOW);
+    try {
+      const { service, rows } = build([], { camp: eid() });
+      await service.setDate({ campaignId: 'c2', date: '2026-12-01' }, 'admin1');
+      expect(rows[0].status).toBe('PENDING_APPROVAL');
+      await service.approve(rows[0].id, 'admin1');
+      expect(rows[0].status).toBe('SCHEDULED');
+      expect(rows[0].approvedById).toBe('admin1');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('keeps a moved fixed date scheduled, since staff chose it', async () => {
-    const { service, rows } = build([
-      due({ date: new Date('2026-12-25T00:00:00Z'), year: 2026 }),
-    ]);
-    await service.setDate({ campaignId: 'c1', date: '2026-12-28' }, 'admin1');
-    expect(rows[0].status).toBe('SCHEDULED');
-    expect(rows[0].date.toISOString().slice(0, 10)).toBe('2026-12-28');
+    jest.useFakeTimers().setSystemTime(NOW);
+    try {
+      const { service, rows } = build([
+        due({ date: new Date('2026-12-25T00:00:00Z'), year: 2026 }),
+      ]);
+      await service.setDate({ campaignId: 'c1', date: '2026-12-28' }, 'admin1');
+      expect(rows[0].status).toBe('SCHEDULED');
+      expect(rows[0].date.toISOString().slice(0, 10)).toBe('2026-12-28');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('refuses a date that is already past', async () => {

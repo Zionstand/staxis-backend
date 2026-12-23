@@ -248,9 +248,9 @@ export class HolidayService implements OnModuleInit {
 
   // ── Sending ────────────────────────────────────────────────────────────────
 
-  // Every hour from 8:00 to 17:00 Nigerian time. A greeting goes out in the first run on its
-  // day; one claimed by a run cannot be claimed by another.
-  @Cron('0 8-17 * * *', { timeZone: 'Africa/Lagos' })
+  // Once daily at 08:00 Nigerian time. A greeting goes out on its scheduled day;
+  // one claimed by a run cannot be claimed by another.
+  @Cron('0 8 * * *', { timeZone: 'Africa/Lagos' })
   async runDue() {
     try {
       await this.processDue(new Date());

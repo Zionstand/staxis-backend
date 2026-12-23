@@ -24,8 +24,11 @@ import {
   BulkImportQuestionsDto,
 } from './dto/question.dto';
 import { CreateThresholdDto, UpdateThresholdDto } from './dto/threshold.dto';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from 'src/decorators/public.decorator';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { AdminGuard } from 'src/guards/admin.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
 import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { FollowUpStatus } from 'generated/prisma/enums';
@@ -43,6 +46,8 @@ export class AuditController {
   }
 
   @Public()
+  @SkipSubscriptionCheck()
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('submit')
   @HttpCode(HttpStatus.CREATED)
   submitAudit(@Body() dto: SubmitAuditDto) {
@@ -51,13 +56,14 @@ export class AuditController {
 
   // ─── Admin: Questions ─────────────────────────────────────────────────────
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('questions')
   getAdminQuestions(@Query('trackId') trackId?: string) {
     return this.auditService.getAdminQuestions(trackId);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions')
   @HttpCode(HttpStatus.CREATED)
@@ -65,7 +71,7 @@ export class AuditController {
     return this.auditService.createQuestion(dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions/bulk')
   @HttpCode(HttpStatus.CREATED)
@@ -73,7 +79,7 @@ export class AuditController {
     return this.auditService.bulkImportQuestions(dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions/:id/duplicate')
   @HttpCode(HttpStatus.CREATED)
@@ -81,21 +87,21 @@ export class AuditController {
     return this.auditService.duplicateQuestion(id);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('questions/reorder')
   reorderQuestions(@Body() dto: ReorderQuestionsDto) {
     return this.auditService.reorderQuestions(dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('questions/:id')
   updateQuestion(@Param('id') id: string, @Body() dto: UpdateQuestionDto) {
     return this.auditService.updateQuestion(id, dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Delete('questions/:id')
   deleteQuestion(@Param('id') id: string) {
@@ -104,7 +110,7 @@ export class AuditController {
 
   // ─── Admin: Options ───────────────────────────────────────────────────────
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('questions/:questionId/options')
   @HttpCode(HttpStatus.CREATED)
@@ -115,7 +121,7 @@ export class AuditController {
     return this.auditService.createOption(questionId, dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('questions/:questionId/options/:optionId')
   updateOption(
@@ -126,7 +132,7 @@ export class AuditController {
     return this.auditService.updateOption(questionId, optionId, dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Delete('questions/:questionId/options/:optionId')
   deleteOption(
@@ -138,19 +144,21 @@ export class AuditController {
 
   // ─── Admin: Thresholds ────────────────────────────────────────────────────
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('thresholds')
   getAllThresholds() {
     return this.auditService.getAllThresholds();
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('thresholds/:trackId')
   getThresholds(@Param('trackId') trackId: string) {
     return this.auditService.getThresholds(trackId);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Post('thresholds')
   @HttpCode(HttpStatus.CREATED)
@@ -158,14 +166,14 @@ export class AuditController {
     return this.auditService.createThreshold(dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('thresholds/:id')
   updateThreshold(@Param('id') id: string, @Body() dto: UpdateThresholdDto) {
     return this.auditService.updateThreshold(id, dto);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Delete('thresholds/:id')
   deleteThreshold(@Param('id') id: string) {
@@ -174,7 +182,8 @@ export class AuditController {
 
   // ─── Admin: Submissions ───────────────────────────────────────────────────
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('submissions')
   getSubmissions(
     @Query('search') search?: string,
@@ -183,7 +192,7 @@ export class AuditController {
     return this.auditService.getSubmissions(search, status);
   }
 
-  @UseGuards(JwtAuthGuard, PositionGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
   @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('submissions/export')
   async exportSubmissions(@Res() res: Response) {
@@ -196,13 +205,15 @@ export class AuditController {
     res.send(csv);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Get('submissions/:id')
   getSubmissionDetail(@Param('id') id: string) {
     return this.auditService.getSubmissionDetail(id);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+  @RequirePosition('SUPER_ADMIN', 'ADMIN')
   @Patch('submissions/:id/follow-up')
   updateFollowUp(
     @Param('id') id: string,

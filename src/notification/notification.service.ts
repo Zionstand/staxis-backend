@@ -132,9 +132,12 @@ export class NotificationService {
     });
   }
 
-  async markAsRead(id: string, userId: string) {
+  async markAsRead(id: string, userId: string, companyId: string | null) {
     return this.prisma.notification.updateMany({
-      where: { id, OR: [{ userId }, { companyId: { not: null } }] },
+      where: {
+        id,
+        OR: [{ userId }, ...(companyId ? [{ companyId }] : [])],
+      },
       data: { isRead: true, readAt: new Date() },
     });
   }

@@ -9,6 +9,7 @@ import {
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from 'src/decorators/public.decorator';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { PaystackWebhookService } from './paystack-webhook.service';
@@ -22,6 +23,7 @@ interface PaymentRecovery {
 
 @Public()
 @SkipSubscriptionCheck()
+@SkipThrottle()
 @Controller('payment/webhook')
 export class PaystackWebhookController {
   constructor(

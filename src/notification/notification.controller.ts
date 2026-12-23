@@ -22,6 +22,7 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 
 @UseGuards(JwtAuthGuard)
+@SkipSubscriptionCheck()
 @Controller('notifications')
 export class NotificationController {
   constructor(
@@ -32,7 +33,6 @@ export class NotificationController {
   // Registering/removing a device token must work regardless of subscription
   // status — a past-due user still needs payment-reminder pushes.
   @Post('push-token')
-  @SkipSubscriptionCheck()
   registerPushToken(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: RegisterPushTokenDto,
@@ -41,16 +41,17 @@ export class NotificationController {
   }
 
   @Delete('push-token')
-  @SkipSubscriptionCheck()
-  removePushToken(@Body() dto: RemovePushTokenDto) {
-    return this.push.removeToken(dto.token);
+  removePushToken(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RemovePushTokenDto,
+  ) {
+    return this.push.removeToken(user.id, dto.token);
   }
 
   // Diagnostic: sends a test push to the caller's own devices. Reports the
   // number of registered tokens so the client can distinguish "no device
   // registered" from "sent but not delivered" (a credentials issue).
   @Post('push-test')
-  @SkipSubscriptionCheck()
   sendTestPush(@CurrentUser() user: AuthenticatedUser) {
     return this.push.sendTest(user.id);
   }
@@ -77,7 +78,11 @@ export class NotificationController {
 
   @Patch(':id/read')
   markAsRead(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.notificationService.markAsRead(id, user.id);
+    return this.notificationService.markAsRead(
+      id,
+      user.id,
+      user.companyId ?? null,
+    );
   }
 
   @Patch('read-all')

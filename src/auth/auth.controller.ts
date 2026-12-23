@@ -13,7 +13,9 @@ import {
 import { AuthService } from './auth.service';
 import { EmailVerificationService } from './email-verification.service';
 import { VerifyEmailDto } from './dto/verify-email.dto';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { Public } from 'src/decorators/public.decorator';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import type { Response, Request as ExpressRequest } from 'express';
@@ -24,6 +26,7 @@ import { SetNewPasswordDto } from './dto/set-new-password.dto';
 import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard';
 
 @Controller('auth')
+@SkipSubscriptionCheck()
 @UseGuards(AuthRateLimitGuard)
 export class AuthController {
   constructor(
@@ -85,6 +88,7 @@ export class AuthController {
     this.clearStaleAuthCookies(res);
   }
 
+  @Public()
   @UseGuards(LocalAuthGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -117,6 +121,7 @@ export class AuthController {
     });
   }
 
+  @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   async registerUser(
@@ -144,6 +149,7 @@ export class AuthController {
     });
   }
 
+  @Public()
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: ExpressRequest, @Res() res: Response) {
@@ -159,6 +165,8 @@ export class AuthController {
     return res.json({ message: "You've been logged out successfully" });
   }
 
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('verify-email')
   @HttpCode(HttpStatus.OK)
   async verifyEmail(@Body() dto: VerifyEmailDto) {
@@ -169,6 +177,7 @@ export class AuthController {
   // verifying an address is not a gated feature.
   @UseGuards(JwtAuthGuard)
   @SkipSubscriptionCheck()
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @Post('resend-verification')
   @HttpCode(HttpStatus.OK)
   async resendVerification(
@@ -177,6 +186,7 @@ export class AuthController {
     return this.emailVerification.send(req.user.id);
   }
 
+  @Public()
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
   async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
@@ -186,12 +196,14 @@ export class AuthController {
     return this.authService.sendPasswordResetOTP(forgotPasswordDto.email);
   }
 
+  @Public()
   @Post('verify-code')
   @HttpCode(HttpStatus.OK)
   async verifyCode(@Body() verifyCodeDto: VerifyCodeDto) {
     return this.authService.verifyCode(verifyCodeDto.otp, verifyCodeDto.email);
   }
 
+  @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(@Req() req: ExpressRequest, @Res() res: Response) {
@@ -230,6 +242,7 @@ export class AuthController {
     });
   }
 
+  @Public()
   @Post('set-new-password')
   @HttpCode(HttpStatus.OK)
   async setNewPassword(@Body() newPasswordDto: SetNewPasswordDto) {
@@ -241,6 +254,7 @@ export class AuthController {
     });
   }
 
+  @Public()
   @Post('google/exchange')
   @HttpCode(HttpStatus.OK)
   async googleExchange(@Body() body: { code: string; redirectUri: string }) {
@@ -260,6 +274,7 @@ export class AuthController {
   // Native iOS/Android sign-in: the mobile app authenticates on-device with the
   // Google SDK and posts the resulting ID token here. No cookie jar on native,
   // so tokens are returned in the body for storage in SecureStore.
+  @Public()
   @Post('google/id-token')
   @HttpCode(HttpStatus.OK)
   async googleIdToken(@Body() body: { idToken: string }) {

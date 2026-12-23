@@ -6,6 +6,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from 'src/decorators/public.decorator';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { PortalSyncGuard } from './portal-sync.guard';
@@ -15,6 +16,7 @@ import { PortalSyncService } from './portal-sync.service';
 // the caller is a service, not a signed-in person; PortalSyncGuard is the only gate.
 @Public()
 @SkipSubscriptionCheck()
+@SkipThrottle()
 @UseGuards(PortalSyncGuard)
 @Controller('portal/sync')
 export class PortalSyncController {

@@ -10,11 +10,13 @@ import {
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
 
 @UseGuards(JwtAuthGuard)
+@SkipSubscriptionCheck()
 @Controller('user')
 export class UserController {
   constructor(private userService: UserService) {}

@@ -11,6 +11,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { Public } from 'src/decorators/public.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PositionGuard } from 'src/auth/guards/position.guard';
 import { RequirePosition } from 'src/decorators/require-position.decorator';
@@ -27,11 +28,13 @@ export class CareersController {
 
   // ── Public ─────────────────────────────────────────────────────────────────
 
+  @Public()
   @Get('careers')
   listPublic() {
     return this.careers.listPublic();
   }
 
+  @Public()
   @Get('careers/:slug')
   getPublic(@Param('slug') slug: string) {
     return this.careers.getPublic(slug);

@@ -1,3 +1,5 @@
+import { primaryFrontendUrl } from '../src/utils/frontend-url';
+
 export const WelcomeEmail = ({ firstName }: { firstName: string }) => {
   return `
 <!DOCTYPE html>
@@ -37,7 +39,7 @@ export const WelcomeEmail = ({ firstName }: { firstName: string }) => {
                 <table cellpadding="0" cellspacing="0" width="100%">
                   <tr>
                     <td align="center">
-                      <a href="${process.env.FRONTEND_URL}/onboarding"
+                      <a href="${primaryFrontendUrl()}/onboarding"
                         style="display:inline-block;padding:14px 36px;background-color:#f59e0b;color:#0f172a;font-size:14px;font-weight:700;text-decoration:none;border-radius:6px;letter-spacing:0.5px;text-transform:uppercase;">
                         Complete Your Onboarding
                       </a>

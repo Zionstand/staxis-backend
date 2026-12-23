@@ -1,3 +1,5 @@
+import { primaryFrontendUrl } from '../src/utils/frontend-url';
+
 export const RenewalReminderEmail = ({
   firstName,
   companyName,
@@ -159,9 +161,9 @@ export const RenewalReminderEmail = ({
                   &copy; ${new Date().getFullYear()} Zionstand Digital Technologies Limited &nbsp;|&nbsp; RC: 7676055
                 </p>
                 <p style="margin:0;font-size:11px;color:#94a3b8;text-align:center;">
-                  <a href="${process.env.FRONTEND_URL}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy Policy</a>
+                  <a href="${primaryFrontendUrl()}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy Policy</a>
                   &nbsp;&middot;&nbsp;
-                  <a href="${process.env.FRONTEND_URL}/terms" style="color:#94a3b8;text-decoration:underline;">Terms of Service</a>
+                  <a href="${primaryFrontendUrl()}/terms" style="color:#94a3b8;text-decoration:underline;">Terms of Service</a>
                 </p>
               </td>
             </tr>

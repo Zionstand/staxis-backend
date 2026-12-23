@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from 'generated/prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -13,16 +13,23 @@ function buildAdapter() {
   }
 
   const pool = new Pool({ connectionString: url.toString() });
-  return new PrismaPg(pool);
+  return { adapter: new PrismaPg(pool), pool };
 }
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit {
+export class PrismaService
+  extends PrismaClient
+  implements OnModuleInit, OnModuleDestroy
+{
+  private readonly pool: Pool;
+
   constructor() {
+    const { adapter, pool } = buildAdapter();
     super({
-      adapter: buildAdapter(),
+      adapter,
       log: ['error', 'warn'],
     });
+    this.pool = pool;
   }
 
   async onModuleInit() {
@@ -30,5 +37,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
     // Warm up the Neon compute endpoint on startup to avoid cold-start errors
     // on the first user request.
     await this.$queryRaw`SELECT 1`.catch(() => {});
+  }
+
+  async onModuleDestroy() {
+    await this.$disconnect();
+    await this.pool.end();
   }
 }

@@ -10,12 +10,25 @@ import {
 } from '@nestjs/common';
 import { PlansService } from './plans.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { AdminGuard } from 'src/guards/admin.guard';
+import { PositionGuard } from 'src/auth/guards/position.guard';
+import { RequirePosition } from 'src/decorators/require-position.decorator';
 import { CreateTrackDto } from './dto/create-track.dto';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { CreateBundleDto } from './dto/create-bundle.dto';
+import {
+  CreatePlanFeatureDto,
+  ReorderItemsDto,
+  UpdateBundleDto,
+  UpdatePlanDto,
+  UpdatePlanFeatureDto,
+  UpdateTrackDto,
+  UpsertPlanFeatureValueDto,
+} from './dto/admin-plans.dto';
 
 @Controller('admin/plans')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AdminGuard, PositionGuard)
+@RequirePosition('SUPER_ADMIN', 'ADMIN')
 export class AdminPlansController {
   constructor(private plans: PlansService) {}
 
@@ -27,12 +40,12 @@ export class AdminPlansController {
 
   // Must be before tracks/:id to avoid param collision
   @Patch('tracks/reorder')
-  reorderTracks(@Body() body: { items: { id: string; order: number }[] }) {
+  reorderTracks(@Body() body: ReorderItemsDto) {
     return this.plans.reorderTracks(body.items);
   }
 
   @Patch('tracks/:id')
-  updateTrack(@Param('id') id: string, @Body() dto: Partial<CreateTrackDto>) {
+  updateTrack(@Param('id') id: string, @Body() dto: UpdateTrackDto) {
     return this.plans.updateTrack(id, dto);
   }
 
@@ -53,12 +66,12 @@ export class AdminPlansController {
   }
 
   @Patch('bundles/reorder')
-  reorderBundles(@Body() body: { items: { id: string; order: number }[] }) {
+  reorderBundles(@Body() body: ReorderItemsDto) {
     return this.plans.reorderBundles(body.items);
   }
 
   @Patch('bundles/:id')
-  updateBundle(@Param('id') id: string, @Body() dto: Partial<CreateBundleDto>) {
+  updateBundle(@Param('id') id: string, @Body() dto: UpdateBundleDto) {
     return this.plans.updateBundle(id, dto);
   }
 
@@ -71,21 +84,21 @@ export class AdminPlansController {
   @Post('tracks/:trackId/features')
   createFeature(
     @Param('trackId') trackId: string,
-    @Body() dto: { name: string; order?: number },
+    @Body() dto: CreatePlanFeatureDto,
   ) {
     return this.plans.createFeature(trackId, dto);
   }
 
   // Must come before features/:featureId to avoid param collision
   @Patch('features/reorder')
-  reorderFeatures(@Body() body: { items: { id: string; order: number }[] }) {
+  reorderFeatures(@Body() body: ReorderItemsDto) {
     return this.plans.reorderFeatures(body.items);
   }
 
   @Patch('features/:featureId')
   updateFeature(
     @Param('featureId') featureId: string,
-    @Body() dto: { name?: string; order?: number },
+    @Body() dto: UpdatePlanFeatureDto,
   ) {
     return this.plans.updateFeature(featureId, dto);
   }
@@ -99,7 +112,7 @@ export class AdminPlansController {
   upsertFeatureValue(
     @Param('featureId') featureId: string,
     @Param('planId') planId: string,
-    @Body() dto: { included?: boolean; value?: string | null },
+    @Body() dto: UpsertPlanFeatureValueDto,
   ) {
     return this.plans.upsertFeatureValue(featureId, planId, dto);
   }
@@ -112,15 +125,12 @@ export class AdminPlansController {
 
   // Must be before :planId to avoid param collision
   @Patch('reorder')
-  reorderPlans(@Body() body: { items: { id: string; order: number }[] }) {
+  reorderPlans(@Body() body: ReorderItemsDto) {
     return this.plans.reorderPlans(body.items);
   }
 
   @Patch(':planId')
-  updatePlan(
-    @Param('planId') planId: string,
-    @Body() dto: Partial<CreatePlanDto>,
-  ) {
+  updatePlan(@Param('planId') planId: string, @Body() dto: UpdatePlanDto) {
     return this.plans.updatePlan(planId, dto);
   }
 
