@@ -158,5 +158,18 @@ export async function verifyPaystack(
   ) {
     throw new ServiceUnavailableException('Invalid payment provider response');
   }
-  return data as unknown as PaystackTransaction;
+  const transaction = data as unknown as PaystackTransaction;
+  // When the account passes Paystack's fee to the payer, `amount` is price plus fee and
+  // `requested_amount` is the price we asked for. Everything downstream compares and records
+  // the price. A charge below what was asked keeps `amount`, so it still fails to match.
+  const requested = data.requested_amount;
+  if (
+    typeof requested === 'number' &&
+    Number.isSafeInteger(requested) &&
+    requested > 0 &&
+    transaction.amount >= requested
+  ) {
+    return { ...transaction, amount: requested };
+  }
+  return transaction;
 }

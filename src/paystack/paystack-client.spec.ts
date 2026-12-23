@@ -73,3 +73,43 @@ describe('Paystack client trust boundaries', () => {
     );
   });
 });
+
+describe('Paystack verify when the payer covers the fee', () => {
+  let request: jest.SpiedFunction<typeof fetch>;
+  beforeEach(() => {
+    process.env.PAYSTACK_SECRET_KEY = 'test-secret';
+    request = jest.spyOn(global, 'fetch');
+  });
+  afterEach(() => request.mockRestore());
+
+  const answer = (data: Record<string, unknown>) =>
+    request.mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: true,
+          data: {
+            reference: 'ours',
+            currency: 'NGN',
+            status: 'success',
+            ...data,
+          },
+        }),
+    } as Response);
+
+  it('reports the price asked for, not price plus fee', async () => {
+    answer({ amount: 8935, requested_amount: 8800 });
+    await expect(verifyPaystack('ours')).resolves.toMatchObject({
+      amount: 8800,
+    });
+  });
+
+  it.each([
+    ['a short charge', { amount: 8000, requested_amount: 8800 }, 8000],
+    ['no requested amount', { amount: 8935 }, 8935],
+    ['a null requested amount', { amount: 8935, requested_amount: null }, 8935],
+  ])('keeps the charged amount for %s', async (_case, data, amount) => {
+    answer(data);
+    await expect(verifyPaystack('ours')).resolves.toMatchObject({ amount });
+  });
+});
