@@ -1,7 +1,7 @@
 import { ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { MODULE_METADATA } from '@nestjs/common/constants';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { ClientThrottlerGuard } from 'src/guards/client-throttler.guard';
 import { AppModule } from 'src/app.module';
 import { AppController } from 'src/app.controller';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -49,7 +49,7 @@ describe('Global APP_GUARD ordering, JwtAuthGuard short-circuit, and Subscriptio
     expect(appGuards).toEqual([
       JwtAuthGuard,
       SubscriptionGuard,
-      ThrottlerGuard,
+      ClientThrottlerGuard,
     ]);
   });
 

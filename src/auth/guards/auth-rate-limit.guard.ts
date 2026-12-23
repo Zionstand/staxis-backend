@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthRateLimitService } from 'src/auth/auth-rate-limit.service';
+import { clientIp } from 'src/config/client-ip';
 
 // All attempts count, including successful ones. Account limits apply even if
 // the account does not exist, so the limiter does not reveal registration.
@@ -32,9 +33,7 @@ export class AuthRateLimitGuard implements CanActivate {
     const http = context.switchToHttp();
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();
-    // Express resolves req.ip using the explicit trusted-proxy configuration.
-    // Never accept a client-supplied x-forwarded-for/app-secret directly.
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     const check = async (scope: string, identity: string, maximum: number) => {
       const result = await this.limits.consume(
         scope,
