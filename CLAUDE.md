@@ -35,6 +35,12 @@ pnpm run test:cov
 pnpm run test:e2e                           # test/jest-e2e.json
 ```
 
+Postgres tests (`test/db/*.db-spec.ts`, also run in CI) apply the real migrations to a throwaway database and refuse non-local hosts. Use them for anything that depends on the database itself: migrations, row locks, constraints, money columns.
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres pnpm run test:db
+```
+
 Database — **versioned Prisma migrations (`prisma/migrations/`) with safe `USE_PRISMA_MIGRATE` rollout**:
 
 ```bash
