@@ -27,7 +27,8 @@ import { NotificationModule } from './notification/notification.module';
 import { OndemandModule } from './ondemand/ondemand.module';
 import { ContactModule } from './contact/contact.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientThrottlerGuard } from './guards/client-throttler.guard';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { SubscriptionGuard } from './guards/subscription.guard';
 import { PaymentReconciliationModule } from './reconciliation/payment-reconciliation.module';
@@ -71,7 +72,7 @@ import { RevalidateModule } from './revalidate/revalidate.module';
     AppService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: SubscriptionGuard },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: ClientThrottlerGuard },
   ],
 })
 export class AppModule {}

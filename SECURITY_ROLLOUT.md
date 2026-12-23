@@ -19,6 +19,8 @@ The recovery challenge additionally allows at most three sends per hour with a 6
 
 ## Proxy configuration
 
+On Render, rate limits are counted against `CF-Connecting-IP`, which Render's Cloudflare edge sets and a caller cannot override (`src/config/client-ip.ts`). Nothing needs configuring there. The rest of this section applies to other hosting; `CLIENT_IP_HEADER` can name a header that your own proxy always overwrites.
+
 `TRUSTED_PROXY_CIDRS` is a comma-separated allowlist of the actual proxy addresses/CIDRs immediately upstream of the API. It defaults empty (socket address only). Do not use `true`, a hop count, or a broad public/private network as a shortcut. Restrict network access so only the intended proxies can reach the origin; have those proxies overwrite/clean forwarded headers. With a local cloudflared tunnel, trust only its actual loopback peer after confirming the forwarding headers; with nginx, trust its fixed network identity. Never read client-supplied forwarded-IP headers directly. Without correct configuration, users behind a proxy share its IP budget and may receive 429s.
 
 See [Express proxy guidance](https://expressjs.com/en/guide/behind-proxies.html), [OWASP authentication throttling](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling), [OWASP password recovery](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html), and [PostgreSQL atomic upsert](https://www.postgresql.org/docs/current/sql-insert.html).
