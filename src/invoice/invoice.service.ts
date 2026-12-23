@@ -1,4 +1,5 @@
 import { servicePeriodStart } from 'src/utils/billing-cycle';
+import { primaryFrontendUrl } from 'src/utils/frontend-url';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import PDFDocument from 'pdfkit';
@@ -10,7 +11,9 @@ const BRAND = {
   rc: 'RC: 7676055',
   address: 'Lagos, Nigeria',
   email: process.env.SUPPORT_EMAIL_ADDRESS ?? 'support@staxis.io',
-  website: process.env.FRONTEND_URL ?? 'https://staxis.io',
+  get website() {
+    return primaryFrontendUrl('https://staxis.io');
+  },
   accent: '#e11d48', // primary red
   dark: '#0f172a',
   muted: '#64748b',

@@ -1,5 +1,7 @@
 // Internal alert to the team when a contact-form message lands. Plain, scannable,
 // with a button straight to the admin inbox — mirrors notifyAdminsNewTicket.
+import { primaryFrontendUrl } from '../src/utils/frontend-url';
+
 export const AdminContactNotificationEmail = ({
   name,
   email,
@@ -13,7 +15,7 @@ export const AdminContactNotificationEmail = ({
   message: string;
   messageId: string;
 }) => {
-  const frontend = process.env.FRONTEND_URL ?? 'https://staxis.io';
+  const frontend = primaryFrontendUrl('https://staxis.io');
   return `
     <div style="font-family:'Inter',sans-serif;max-width:600px;margin:0 auto;color:#0f172a">
       <h2 style="color:#0f172a;margin-bottom:4px">New contact message</h2>

@@ -1,6 +1,8 @@
 import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import { Public } from 'src/decorators/public.decorator';
 import { SeoService } from './seo.service';
 
+@Public()
 @Controller('seo')
 export class SeoController {
   constructor(private seo: SeoService) {}

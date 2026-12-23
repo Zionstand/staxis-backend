@@ -74,6 +74,9 @@ model User {
   companyManagerAssignments  CompanyManager[] @relation("CompanyManagerAssignments")
   serviceRequests            ServiceRequest[]
   serviceOrders              ServiceOrder[]
+
+  @@index([companyId])
+  @@index([isDeleted])
 }
 
 // Shared, short-lived authentication attempt counters.
@@ -231,6 +234,8 @@ model Ticket {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId, status])
 }
 
 model TicketMessage {
@@ -401,6 +406,8 @@ model Invoice {
   serviceRequest   ServiceRequest? @relation(fields: [serviceRequestId], references: [id])
   serviceOrderId   String?
   serviceOrder     ServiceOrder?   @relation(fields: [serviceOrderId], references: [id])
+
+  @@index([companyId])
 }
 
 // 4. Billing History (Logic for image_0707f7.png)
@@ -417,6 +424,8 @@ model Transaction {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
   paymentAttempt PaymentAttempt?
+
+  @@index([companyId, date])
 }
 
 // Every on-demand checkout remains traceable, including abandoned/retried attempts.

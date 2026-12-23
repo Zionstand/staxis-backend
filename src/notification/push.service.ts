@@ -24,8 +24,8 @@ export class PushService {
   }
 
   /** Remove a token (called on sign-out). */
-  async removeToken(token: string) {
-    await this.prisma.pushToken.deleteMany({ where: { token } });
+  async removeToken(userId: string, token: string) {
+    await this.prisma.pushToken.deleteMany({ where: { token, userId } });
     return { ok: true };
   }
 

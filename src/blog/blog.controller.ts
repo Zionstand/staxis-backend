@@ -13,6 +13,7 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { Public } from 'src/decorators/public.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { AdminGuard } from 'src/guards/admin.guard';
 import { BlogService } from './blog.service';
@@ -25,6 +26,7 @@ export class BlogController {
 
   // ── Public ──────────────────────────────────────────────────────────────────
 
+  @Public()
   @Get('blog')
   getPublishedPosts(
     @Query('page') page?: number,
@@ -40,6 +42,7 @@ export class BlogController {
     });
   }
 
+  @Public()
   @Get('blog/:slug')
   getPublishedPostBySlug(@Param('slug') slug: string) {
     return this.blogService.getPublishedPostBySlug(slug);

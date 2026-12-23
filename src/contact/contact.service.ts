@@ -186,16 +186,29 @@ export class ContactService {
             secret: process.env.TURNSTILE_SECRET_KEY,
             response: token,
           }),
+          signal: AbortSignal.timeout(10_000),
         },
       );
-      const data = (await res.json()) as { success: boolean };
-      if (!data.success)
+      if (!res.ok) {
+        this.logger.error(`Turnstile verify returned HTTP ${res.status}`);
+        throw new BadRequestException(
+          'CAPTCHA verification failed. Please try again.',
+        );
+      }
+      const data = (await res.json()) as { success?: boolean };
+      if (!data?.success) {
         throw new UnauthorizedException('CAPTCHA verification failed.');
+      }
     } catch (err) {
-      if (err instanceof UnauthorizedException) throw err;
-      // A network blip reaching Cloudflare shouldn't swallow a real lead.
-      this.logger.error(
-        `Turnstile verify errored, allowing through: ${String(err)}`,
+      if (
+        err instanceof UnauthorizedException ||
+        err instanceof BadRequestException
+      ) {
+        throw err;
+      }
+      this.logger.error(`Turnstile verify errored: ${String(err)}`);
+      throw new BadRequestException(
+        'CAPTCHA verification failed. Please try again.',
       );
     }
   }

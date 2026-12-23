@@ -10,6 +10,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Public } from 'src/decorators/public.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { PaymentRateLimitGuard } from 'src/paystack/payment-rate-limit.guard';
 import { SkipSubscriptionCheck } from 'src/decorators/skip-subscription.decorator';
@@ -25,12 +27,15 @@ export class OndemandController {
   // ─── Public ────────────────────────────────────────────────────────────────
 
   /** The rate card — categories with their active fixed-price tasks. */
+  @Public()
   @Get('catalogue')
   getCatalogue() {
     return this.ondemand.getCatalogue();
   }
 
   /** Guest (unauthenticated) service request. Contact fields identify the lead. */
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('requests')
   @HttpCode(HttpStatus.CREATED)
   createGuestRequest(@Body() dto: CreateServiceRequestDto) {
@@ -38,12 +43,14 @@ export class OndemandController {
   }
 
   /** Guest views their request via the emailed magic link. */
+  @Public()
   @Get('requests/track/:token')
   trackByToken(@Param('token') token: string) {
     return this.ondemand.getByTokenPublic(token);
   }
 
   /** Guest approves the quote via the magic link. */
+  @Public()
   @Post('requests/track/:token/approve')
   @HttpCode(HttpStatus.OK)
   approveByToken(@Param('token') token: string) {
@@ -51,6 +58,7 @@ export class OndemandController {
   }
 
   /** Guest settles the invoice raised against their approved quote. */
+  @Public()
   @Post('requests/track/:token/pay')
   @UseGuards(PaymentRateLimitGuard)
   @HttpCode(HttpStatus.OK)
@@ -58,6 +66,7 @@ export class OndemandController {
     return this.ondemand.payRequestByToken(token, dto.reference);
   }
 
+  @Public()
   @Post('requests/track/:token/initialize')
   @UseGuards(PaymentRateLimitGuard)
   @HttpCode(HttpStatus.OK)
@@ -66,6 +75,8 @@ export class OndemandController {
   }
 
   /** Guest buys fixed-price services without an account. */
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('orders/guest')
   @HttpCode(HttpStatus.CREATED)
   createGuestOrder(@Body() dto: CreateOrderDto) {
@@ -73,12 +84,14 @@ export class OndemandController {
   }
 
   /** Guest views their order via the emailed magic link. */
+  @Public()
   @Get('orders/track/:token')
   trackOrderByToken(@Param('token') token: string) {
     return this.ondemand.getOrderByTokenPublic(token);
   }
 
   /** Guest pays for their order via the magic link. */
+  @Public()
   @Post('orders/track/:token/pay')
   @UseGuards(PaymentRateLimitGuard)
   @HttpCode(HttpStatus.OK)
@@ -86,6 +99,7 @@ export class OndemandController {
     return this.ondemand.payOrderByToken(token, dto.reference);
   }
 
+  @Public()
   @Post('orders/track/:token/initialize')
   @UseGuards(PaymentRateLimitGuard)
   @HttpCode(HttpStatus.OK)

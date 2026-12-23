@@ -1,3 +1,5 @@
+import { primaryFrontendUrl } from '../src/utils/frontend-url';
+
 export const AdminNewSubscriberEmail = ({
   userFirstName,
   userLastName,
@@ -78,7 +80,7 @@ export const AdminNewSubscriberEmail = ({
                 <table cellpadding="0" cellspacing="0" width="100%" style="margin-top:28px;">
                   <tr>
                     <td align="center">
-                      <a href="${process.env.FRONTEND_URL}/a/subscribers"
+                      <a href="${primaryFrontendUrl()}/a/subscribers"
                         style="display:inline-block;padding:12px 28px;background-color:#0f172a;color:#f59e0b;font-size:13px;font-weight:700;text-decoration:none;border-radius:6px;letter-spacing:0.5px;text-transform:uppercase;">
                         View Subscribers
                       </a>

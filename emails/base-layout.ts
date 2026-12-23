@@ -6,6 +6,8 @@
  * that differ only in banner colour and body, so they share this instead — and
  * unlike the transactional templates they must carry an unsubscribe link.
  */
+import { primaryFrontendUrl } from '../src/utils/frontend-url';
+
 export const BaseEmailLayout = ({
   title,
   bannerColor,
@@ -71,9 +73,9 @@ export const BaseEmailLayout = ({
                   &copy; ${new Date().getFullYear()} Zionstand Digital Technologies Limited &nbsp;|&nbsp; RC: 7676055
                 </p>
                 <p style="margin:0 0 6px 0;font-size:11px;color:#94a3b8;text-align:center;">
-                  <a href="${process.env.FRONTEND_URL}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy Policy</a>
+                  <a href="${primaryFrontendUrl()}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy Policy</a>
                   &nbsp;&middot;&nbsp;
-                  <a href="${process.env.FRONTEND_URL}/terms" style="color:#94a3b8;text-decoration:underline;">Terms of Service</a>
+                  <a href="${primaryFrontendUrl()}/terms" style="color:#94a3b8;text-decoration:underline;">Terms of Service</a>
                 </p>
                 ${
                   unsubscribeUrl

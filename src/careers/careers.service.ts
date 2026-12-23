@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { RevalidateService } from 'src/revalidate/revalidate.service';
 import type {
   CreateJobOpeningDto,
   UpdateJobOpeningDto,
@@ -12,7 +13,20 @@ const clean = (items?: string[]) =>
 
 @Injectable()
 export class CareersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly revalidate?: RevalidateService,
+  ) {}
+
+  private revalidateCareer(slug: string, previousSlug?: string) {
+    const tags = ['careers', `career-${slug}`];
+    const paths = ['/careers', `/careers/${slug}`];
+    if (previousSlug && previousSlug !== slug) {
+      tags.push(`career-${previousSlug}`);
+      paths.push(`/careers/${previousSlug}`);
+    }
+    this.revalidate?.trigger({ tags, paths });
+  }
 
   private async uniqueSlug(title: string, excludeId?: string) {
     const base = slugify(title, { lower: true, strict: true }) || 'role';
@@ -63,7 +77,7 @@ export class CareersService {
   }
 
   async create(dto: CreateJobOpeningDto) {
-    return this.prisma.jobOpening.create({
+    const opening = await this.prisma.jobOpening.create({
       data: {
         title: dto.title.trim(),
         slug: await this.uniqueSlug(dto.title),
@@ -80,6 +94,8 @@ export class CareersService {
         status: 'DRAFT',
       },
     });
+    this.revalidateCareer(opening.slug);
+    return opening;
   }
 
   private async find(id: string) {
@@ -95,7 +111,7 @@ export class CareersService {
       dto.title !== undefined &&
       dto.title.trim() !== current.title &&
       current.status === 'DRAFT';
-    return this.prisma.jobOpening.update({
+    const updated = await this.prisma.jobOpening.update({
       where: { id },
       data: {
         ...(dto.title !== undefined && { title: dto.title.trim() }),
@@ -126,37 +142,46 @@ export class CareersService {
         }),
       },
     });
+    this.revalidateCareer(updated.slug, current.slug);
+    return updated;
   }
 
   async publish(id: string) {
     const current = await this.find(id);
-    return this.prisma.jobOpening.update({
+    const updated = await this.prisma.jobOpening.update({
       where: { id },
       data: {
         status: 'PUBLISHED',
         publishedAt: current.publishedAt ?? new Date(),
       },
     });
+    this.revalidateCareer(updated.slug);
+    return updated;
   }
 
   async unpublish(id: string) {
     await this.find(id);
-    return this.prisma.jobOpening.update({
+    const updated = await this.prisma.jobOpening.update({
       where: { id },
       data: { status: 'DRAFT' },
     });
+    this.revalidateCareer(updated.slug);
+    return updated;
   }
 
   async close(id: string) {
     await this.find(id);
-    return this.prisma.jobOpening.update({
+    const updated = await this.prisma.jobOpening.update({
       where: { id },
       data: { status: 'CLOSED' },
     });
+    this.revalidateCareer(updated.slug);
+    return updated;
   }
 
   async remove(id: string) {
-    await this.find(id);
+    const current = await this.find(id);
     await this.prisma.jobOpening.delete({ where: { id } });
+    this.revalidateCareer(current.slug);
   }
 }

@@ -93,7 +93,7 @@ export class AuthService {
     return {
       httpOnly: true,
       secure: isProd,
-      sameSite: isProd ? ('none' as const) : ('lax' as const),
+      sameSite: 'lax' as const,
       path: '/',
       ...(domain ? { domain } : {}),
     };
@@ -108,7 +108,7 @@ export class AuthService {
     const base = {
       httpOnly: true,
       secure: isProd,
-      sameSite: isProd ? ('none' as const) : ('lax' as const),
+      sameSite: 'lax' as const,
       path: '/',
     };
     // Canonical is domain-scoped → the stale twin is the host-only one. With no
@@ -711,6 +711,9 @@ export class AuthService {
   private async upsertGoogleUser(payload: TokenPayload | undefined) {
     if (!payload || !payload.email) {
       throw new UnauthorizedException('Google did not return a valid profile');
+    }
+    if (payload.email_verified !== true) {
+      throw new UnauthorizedException('Google account email is not verified');
     }
 
     const { sub: googleId, email, given_name, family_name, picture } = payload;

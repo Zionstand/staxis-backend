@@ -27,13 +27,17 @@ import { NotificationModule } from './notification/notification.module';
 import { OndemandModule } from './ondemand/ondemand.module';
 import { ContactModule } from './contact/contact.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { SubscriptionGuard } from './guards/subscription.guard';
 import { PaymentReconciliationModule } from './reconciliation/payment-reconciliation.module';
 import { PortalModule } from './portal/portal.module';
+import { RevalidateModule } from './revalidate/revalidate.module';
 
 @Module({
   imports: [
     PrismaModule,
+    RevalidateModule,
     MailModule,
     AuthModule,
     UploadModule,
@@ -60,8 +64,14 @@ import { PortalModule } from './portal/portal.module';
     PaymentReconciliationModule,
     PortalModule,
     EventEmitterModule.forRoot(),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
   ],
   controllers: [AppController],
-  providers: [AppService, { provide: APP_GUARD, useClass: SubscriptionGuard }],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: SubscriptionGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
 })
 export class AppModule {}

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { primaryFrontendUrl } from 'src/utils/frontend-url';
 import slugify from 'slugify';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
@@ -384,6 +385,6 @@ export class OndemandBillingService {
 
   /** Public base URL for guest magic links. */
   get frontendUrl() {
-    return process.env.FRONTEND_URL ?? 'https://staxis.io';
+    return primaryFrontendUrl('https://staxis.io');
   }
 }

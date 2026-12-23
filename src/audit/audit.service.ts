@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService } from 'src/mail/mail.service';
+import { primaryFrontendUrl } from 'src/utils/frontend-url';
 import { SubmitAuditDto } from './dto/submit-audit.dto';
 import {
   CreateQuestionDto,
@@ -351,15 +352,30 @@ export class AuditService {
               }
             : { label: 'Managed — Continue Strengthening', color: '#16a34a' };
 
+    const escapeHtml = (value: string | null | undefined) =>
+      String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const safeName = escapeHtml(submission.name);
+    const trimmedCompany = submission.company?.trim();
+    const companyClause = trimmedCompany
+      ? ` for <strong>${escapeHtml(trimmedCompany)}</strong>`
+      : '';
+    const frontendUrl = primaryFrontendUrl();
+
     const recsHtml =
       submission.recommendations.length > 0
         ? submission.recommendations
             .map(
               (r) => `
               <tr>
-                <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-weight:600;font-size:14px;">${r.track?.title ?? ''}</td>
-                <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;">${r.label} · ${Math.round(r.scorePct)}%</td>
-                <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-size:13px;font-weight:600;">${r.plan ? r.plan.name : '—'}</td>
+                <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-weight:600;font-size:14px;">${escapeHtml(r.track?.title ?? '')}</td>
+                <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;">${escapeHtml(r.label)} · ${Math.round(r.scorePct)}%</td>
+                <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;font-size:13px;font-weight:600;">${r.plan ? escapeHtml(r.plan.name) : '—'}</td>
               </tr>`,
             )
             .join('')
@@ -385,14 +401,14 @@ export class AuditService {
         <!-- Score band -->
         <tr>
           <td style="padding:32px 40px 24px;text-align:center;border-bottom:1px solid #f1f5f9;">
-            <p style="margin:0 0 8px;color:#64748b;font-size:13px;">Hi ${submission.name},</p>
+            <p style="margin:0 0 8px;color:#64748b;font-size:13px;">Hi ${safeName},</p>
             <div style="font-size:64px;font-weight:800;color:#0d0203;line-height:1;">${scorePct}<span style="font-size:28px;color:#94a3b8;">%</span></div>
             <p style="margin:6px 0 0;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:1px;">Overall gap score — lower is better</p>
             <div style="display:inline-block;margin-top:12px;padding:6px 16px;border-radius:100px;background:${band.color}20;color:${band.color};font-size:13px;font-weight:700;border:1px solid ${band.color}40;">
               ${band.label}
             </div>
             <p style="margin:16px 0 0;color:#64748b;font-size:14px;line-height:1.6;">
-              Based on your responses for <strong>${submission.company}</strong>, here is a summary of your technology audit results.
+              Based on your responses${companyClause}, here is a summary of your technology audit results.
             </p>
           </td>
         </tr>
@@ -420,7 +436,7 @@ export class AuditService {
             <p style="margin:0 0 20px;color:#64748b;font-size:14px;line-height:1.6;">
               Ready to address these gaps? Create your account and your recommended plans will be pre-selected for you.
             </p>
-            <a href="${process.env.FRONTEND_URL ?? 'https://staxis.zionstand.com'}/auth?tab=register"
+            <a href="${frontendUrl}/auth?tab=register"
                style="display:inline-block;background:#0d0203;color:#ffffff;text-decoration:none;padding:12px 32px;border-radius:8px;font-weight:700;font-size:14px;">
               Get Started
             </a>
@@ -430,7 +446,7 @@ export class AuditService {
         <!-- Footer -->
         <tr>
           <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:20px 40px;text-align:center;">
-            <p style="margin:0;color:#94a3b8;font-size:12px;">STAXIS by ZDT · NDPR Compliant · <a href="${process.env.FRONTEND_URL ?? 'https://staxis.zionstand.com'}/privacy" style="color:#94a3b8;">Privacy Policy</a></p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">STAXIS by ZDT · NDPR Compliant · <a href="${frontendUrl}/privacy" style="color:#94a3b8;">Privacy Policy</a></p>
           </td>
         </tr>
 
@@ -711,7 +727,9 @@ export class AuditService {
 
     const escape = (v: string | null | undefined) => {
       if (v == null) return '';
-      const s = String(v).replace(/"/g, '""');
+      const raw = String(v);
+      const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      const s = neutralized.replace(/"/g, '""');
       return /[,"\n\r]/.test(s) ? `"${s}"` : s;
     };
 

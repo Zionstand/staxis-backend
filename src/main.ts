@@ -3,7 +3,9 @@ import * as path from 'path';
 // Resolve .env relative to this file so the server works regardless of CWD
 // (e.g. started from the repo root vs the backend/ directory)
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+import './instrument';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
@@ -25,6 +27,8 @@ async function bootstrap() {
 
   // Increase request body size limit
   configureRequestBody(app);
+
+  app.use(helmet());
 
   const allowedOrigins = (process.env.FRONTEND_URL ?? '')
     .split(',')
