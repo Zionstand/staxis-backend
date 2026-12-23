@@ -2,6 +2,7 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from 'generated/prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { OMIT_UNREAD_MINOR_COLUMNS } from './money-columns';
 
 function buildAdapter() {
   const url = new URL(process.env.DATABASE_URL ?? '');
@@ -27,6 +28,7 @@ export class PrismaService
     const { adapter, pool } = buildAdapter();
     super({
       adapter,
+      omit: OMIT_UNREAD_MINOR_COLUMNS,
       log: ['error', 'warn'],
     });
     this.pool = pool;
