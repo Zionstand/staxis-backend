@@ -133,7 +133,9 @@ model Company {
   // Subscription Details
   selectedPlans         String[]  // Array of Plan UUIDs
   bundleDiscount        Float     @default(0) // Discount amount applied (7.5% of subtotal)
+  bundleDiscountMinor BigInt? // kobo, kept in step with bundleDiscount by a database trigger
   amount                Float     @default(0) // Final monthly amount after discount
+  amountMinor BigInt? // kobo, kept in step with amount by a database trigger
   plan                  PlanType  @default(STARTER) // Legacy: primary plan tier
   status                SubStatus @default(ACTIVE)
   nextBilling           DateTime?
@@ -288,7 +290,9 @@ model Plan {
   id                String   @id @default(uuid())
   name              String
   price             Float
+  priceMinor BigInt? // kobo, kept in step with price by a database trigger
   setupFee          Float?
+  setupFeeMinor BigInt? // kobo, kept in step with setupFee by a database trigger
   forLabel          String
   features          String[]
   highlight         Boolean  @default(false)
@@ -317,6 +321,7 @@ model Bundle {
   groupDesc   String?      @db.Text // section subtext
   layout      String       @default("table") // "table" | "card"
   bundlePrice Float        // explicit monthly bundle price set by admin
+  bundlePriceMinor BigInt? // kobo, kept in step with bundlePrice by a database trigger
   highlight   Boolean      @default(false)
   order       Int          @default(0)
   isActive    Boolean      @default(true)
@@ -389,8 +394,11 @@ model Invoice {
   company       Company  @relation(fields: [companyId], references: [id])
   planNames     String[] // snapshot of plan names at time of payment
   subtotal      Float    // pre-discount amount
+  subtotalMinor BigInt? // kobo, kept in step with subtotal by a database trigger
   discount      Float    @default(0)
+  discountMinor BigInt? // kobo, kept in step with discount by a database trigger
   total         Float    // final amount paid
+  totalMinor BigInt? // kobo, kept in step with total by a database trigger
   billingCycle  String   @default("monthly")
   paystackRef   String?  @unique
   paidAt        DateTime @default(now())
@@ -414,6 +422,7 @@ model Invoice {
 model Transaction {
   id          String   @id @default(uuid())
   amount      Float
+  amountMinor BigInt? // kobo, kept in step with amount by a database trigger
   description String // e.g., "Monthly Subscription"
   status      String   @default("Paid") // Or enum
   date        DateTime @default(now())
@@ -578,6 +587,7 @@ model ServiceCategory {
   slug        String        @unique
   description String?
   hourlyRate  Float // naira per hour for open-scope work
+  hourlyRateMinor BigInt? // kobo, kept in step with hourlyRate by a database trigger
   order       Int           @default(0)
   isActive    Boolean       @default(true)
   tasks       ServiceTask[]
@@ -594,6 +604,7 @@ model ServiceTask {
   description String?
   pricingType ServicePricingType @default(FIXED)
   fixedPrice  Float? // set when pricingType = FIXED
+  fixedPriceMinor BigInt? // kobo, kept in step with fixedPrice by a database trigger
   unit        String? // e.g. "per user", "per domain"
   meta        String[] // short marketing chips, e.g. ["2 to 3 weeks", "18 deliverables"]
   order       Int                @default(0)
@@ -633,6 +644,7 @@ model ServiceRequest {
   pricingBasis   ServicePricingType?
   estimatedHours Float?
   quotedAmount   Float?
+  quotedAmountMinor BigInt? // kobo, kept in step with quotedAmount by a database trigger
   quotedAt       DateTime?
   approvedAt     DateTime?
   deliveredAt    DateTime?
@@ -656,8 +668,10 @@ model ServiceRequestItem {
   taskId    String? // source catalogue task, if any
   name      String // snapshot of the task name / custom description
   unitPrice Float
+  unitPriceMinor BigInt? // kobo, kept in step with unitPrice by a database trigger
   quantity  Int            @default(1)
   lineTotal Float
+  lineTotalMinor BigInt? // kobo, kept in step with lineTotal by a database trigger
   createdAt DateTime       @default(now())
 }
 
@@ -702,6 +716,7 @@ model ServiceOrder {
   publicToken  String  @unique @default(uuid())
 
   total       Float // server-computed from the catalogue at checkout
+  totalMinor BigInt? // kobo, kept in step with total by a database trigger
   paystackRef String?   @unique
   paidAt      DateTime?
 
@@ -723,8 +738,10 @@ model ServiceOrderItem {
   taskId    String? // source catalogue service, if any
   name      String // frozen snapshot of the service name
   unitPrice Float
+  unitPriceMinor BigInt? // kobo, kept in step with unitPrice by a database trigger
   quantity  Int          @default(1)
   lineTotal Float
+  lineTotalMinor BigInt? // kobo, kept in step with lineTotal by a database trigger
   createdAt DateTime     @default(now())
 }
 
