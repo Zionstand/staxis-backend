@@ -116,7 +116,7 @@ All new checkout references originate on the API (`Transaction.checkoutSnapshot`
 
 ### Domain notes & Portal Integration
 
-- **Money is moving from `Float` naira to `BigInt` kobo (P3-03).** Each money column has a `*Minor` twin that a database trigger keeps in step; write only the `Float` column until the switch. The twins are omitted from all results (`src/prisma/money-columns.ts`); move a model's reads and writes to kobo together, dropping its trigger and omit entry in the same change. A new money column needs its twin and trigger too.
+- **Money is moving from `Float` naira to `BigInt` kobo (P3-03).** Each money column has a `*Minor` twin that a database trigger keeps in step; write only the `Float` column until the switch. Areas move their reads first: the service catalogue (`ServiceCategory`, `ServiceTask`) reads kobo through `src/ondemand/catalogue-prices.ts`. The twins are omitted from all results (`src/prisma/money-columns.ts`); later, move a model's writes to kobo, dropping its trigger and omit entry in the same change. A new money column needs its twin and trigger too.
 - **Money is denormalized on purpose** on invoices, line items, and audit snapshots — don't refactor into live joins.
 - **Guests are first-class** via `publicToken` magic links on `ServiceRequest` and `ServiceOrder`.
 - **Portal bridge (`src/portal/`):** `PortalHandoffController` issues 60s SSO tokens; `PortalSyncController` exposes Bearer-secret-protected read-only sync routes; `PortalNotifyService` pushes `POST ${PORTAL_API_URL}/sync/staxis/companies/:id/paid` on first verified payment (implemented on `staxis-portal-backend`).
