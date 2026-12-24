@@ -39,6 +39,12 @@ import {
   NotificationType,
   RecipientType,
 } from 'src/notification/enums/notification-type.enum';
+import {
+  WITH_CATEGORY_KOBO,
+  WITH_TASK_KOBO,
+  pricedCategory,
+  pricedTask,
+} from './catalogue-prices';
 
 function storedText(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
@@ -145,17 +151,20 @@ export class OndemandService {
 
   // ─── Catalogue ─────────────────────────────────────────────────────────────
 
-  getCatalogue() {
-    return this.prisma.serviceCategory.findMany({
+  async getCatalogue() {
+    const categories = await this.prisma.serviceCategory.findMany({
       where: { isActive: true },
       orderBy: { order: 'asc' },
+      omit: WITH_CATEGORY_KOBO,
       include: {
         tasks: {
           where: { isActive: true },
           orderBy: { order: 'asc' },
+          omit: WITH_TASK_KOBO,
         },
       },
     });
+    return categories.map(pricedCategory);
   }
 
   // ─── Requests (create) ─────────────────────────────────────────────────────
@@ -179,9 +188,12 @@ export class OndemandService {
 
     // Snapshot any picked fixed-price tasks as a starting point for the quote.
     const items = dto.taskIds?.length
-      ? await this.prisma.serviceTask.findMany({
-          where: { id: { in: dto.taskIds }, isActive: true },
-        })
+      ? (
+          await this.prisma.serviceTask.findMany({
+            where: { id: { in: dto.taskIds }, isActive: true },
+            omit: WITH_TASK_KOBO,
+          })
+        ).map(pricedTask)
       : [];
 
     const request = await this.prisma.serviceRequest.create({
@@ -1306,11 +1318,15 @@ export class OndemandService {
   // ─── Catalogue management (admin) ───────────────────────────────────────────
 
   /** Full catalogue including inactive items — for the admin manager. */
-  getFullCatalogue() {
-    return this.prisma.serviceCategory.findMany({
+  async getFullCatalogue() {
+    const categories = await this.prisma.serviceCategory.findMany({
       orderBy: { order: 'asc' },
-      include: { tasks: { orderBy: { order: 'asc' } } },
+      omit: WITH_CATEGORY_KOBO,
+      include: {
+        tasks: { orderBy: { order: 'asc' }, omit: WITH_TASK_KOBO },
+      },
     });
+    return categories.map(pricedCategory);
   }
 
   private async uniqueSlug(name: string): Promise<string> {
@@ -1412,8 +1428,9 @@ export class OndemandService {
     const taskIds = dto.items.map((i) => i.taskId);
     const tasks = await this.prisma.serviceTask.findMany({
       where: { id: { in: taskIds }, isActive: true, pricingType: 'FIXED' },
+      omit: WITH_TASK_KOBO,
     });
-    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const byId = new Map(tasks.map((t) => [t.id, pricedTask(t)]));
 
     const items = dto.items.map((i) => {
       const task = byId.get(i.taskId);
